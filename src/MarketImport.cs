@@ -83,8 +83,16 @@ static class MarketImport {
             symbol = CleanSymbol(symbol);
             if (symbol.Length == 0) { report.Skipped++; continue; }
             if (!groups.ContainsKey(symbol)) { groups[symbol] = new List<Bar>(); seen[symbol] = new HashSet<DateTime>(); }
-            if (!seen[symbol].Add(day)) { report.Duplicates++; continue; }
-            groups[symbol].Add(new Bar { Date = day, Open = open, High = high, Low = low, Close = close, Volume = volume });
+            var bar = new Bar { Date = day, Open = open, High = high, Low = low, Close = close, Volume = volume };
+            if (!seen[symbol].Add(day)) {
+                // 同一天重复出现时保留最后一条：导出文件里后出现的通常是修正行。
+                report.Duplicates++;
+                var list = groups[symbol];
+                int at = list.FindLastIndex(x => x.Date == day);
+                if (at >= 0) list[at] = bar; else list.Add(bar);
+                continue;
+            }
+            groups[symbol].Add(bar);
         }
         if (groups.Count == 0) throw new FormatException("没有解析出任何有效行情。请检查日期格式与数值列。");
         report.SymbolSource = map.ContainsKey("symbol") ? "来自标的列" : ("来自文件名 " + report.File);
@@ -282,6 +290,13 @@ static class MarketImport {
 static class Xlsx {
     internal static List<string[]> Read(string path, ImportReport report) {
         using (var archive = ZipFile.OpenRead(path)) {
+            // 先按中央目录里记录的解压后大小设上限，避免压缩炸弹把内存打爆。
+            long total = 0;
+            foreach (var entry in archive.Entries) {
+                total += entry.Length;
+                if (entry.Length > 128L * 1024 * 1024) throw new FormatException("工作簿内部文件超过 128 MB，已拒绝解压。");
+            }
+            if (total > 256L * 1024 * 1024) throw new FormatException("工作簿解压后超过 256 MB，已拒绝解压。");
             var shared = SharedStrings(archive);
             string sheetPath = FirstSheet(archive, report);
             XDocument document;
@@ -289,6 +304,7 @@ static class Xlsx {
             XNamespace ns = document.Root.Name.Namespace;
             var rows = new List<string[]>();
             foreach (var row in document.Descendants(ns + "row")) {
+                if (rows.Count > Data.Limit) throw new FormatException("工作表超过 " + Data.Limit + " 行，已拒绝解析。");
                 var map = new SortedDictionary<int, string>();
                 int width = 0;
                 foreach (var cell in row.Elements(ns + "c")) {
@@ -329,6 +345,7 @@ static class Xlsx {
             XNamespace ns = document.Root.Name.Namespace;
             foreach (var item in document.Descendants(ns + "si"))
                 list.Add(string.Concat(item.Descendants(ns + "t").Select(t => t.Value)));
+            if (list.Count > Data.Limit) throw new FormatException("共享字符串超过 " + Data.Limit + " 条，已拒绝解析。");
         }
         return list;
     }

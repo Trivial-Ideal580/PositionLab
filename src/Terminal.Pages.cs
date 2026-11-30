@@ -451,6 +451,7 @@ partial class Terminal {
                 SetStatus("基准 "+Pct(r.Benchmark[r.Benchmark.Length-1]/r.Initial-1)+"  ·  "+r.Used+" 个标的等权  ·  成交 "+r.Fills+
                     " 笔（显示最近 500）  ·  平仓胜率 "+Pct(r.WinRate)+"  ·  持仓日占比 "+Pct(r.Exposure)+
                     (r.Rebalances>0?"  ·  再平衡 "+r.Rebalances+" 次":"")+
+                    (r.Truncated?"  ·  警告：成交笔数达到上限，后续信号被忽略":"")+
                     "  ·  跳过 "+r.Skipped+"  ·  冲突 "+r.Conflicts+(r.Requested>r.Used?"  ·  "+(r.Requested-r.Used)+" 个标的被跳过":""));
             });
         },true,101));
@@ -479,6 +480,8 @@ partial class Terminal {
             result.Checks.Add(new AuditCheck{Name="脚本可解析",Detail="已通过解析，共 "+program.Run.Count+" 条语句"+(program.Pooled?"，资金池模式":"，等分资金槽")+"。"});
             result.Checks.Add(new AuditCheck{Name="无未来数据",Detail="信号在收盘判定、下一根开盘成交；状态变量禁止进入回看函数。"});
             result.Checks.Add(new AuditCheck{Name="策略触发",Level=run.Fills==0?"失败":run.Fills<5?"警告":"通过",Detail="共 "+run.Fills+" 笔成交。"});
+            if(run.Truncated) result.Checks.Add(new AuditCheck{Name="成交上限",Level="失败",
+                Detail="成交笔数达到上限 "+program.MaxOrders+"，此后信号被忽略，绩效不可用于结论。请用 INIT maxorders=N 提高上限后重跑。"});
             var cut=from.AddDays((to-from).TotalDays*0.7);
             if(cut>from) {
                 var prefix=ScriptPortfolio.Run(market,targets,from,cut,cap,feeRate,slipRate,script,program.Pooled);

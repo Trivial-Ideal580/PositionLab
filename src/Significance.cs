@@ -14,8 +14,10 @@ sealed class SignificanceResult {
 static class Significance {
     internal const int DefaultIterations = 200;
     const int Seed = 20260815;
-    // 块自举：把入场/离场信号沿时间轴环形平移，保留信号聚集结构，再在同一价格路径上重跑。
-    // 零假设是「同样的持仓规则，随机选择入场时点」，超额收益不应显著高于随机平移。
+    // 平稳块自举（Politis–Romano）：把入场/离场信号序列按几何分布的块长重采样后拼回，
+    // 保留信号在时间上的聚集结构（连续多日触发、信号成簇），再在同一价格路径上重跑。
+    // 零假设是「同样的持仓规则，随机选择入场时点」，超额收益不应显著高于随机重排。
+    // 早期版本用的是整段环形平移（只有一个随机量），无法打散块内结构，已替换。
     internal static SignificanceResult Run(Dictionary<string,Series> market,string[] symbols,Rule rule,DateTime from,DateTime to,double capital,double fee,double slip,int iterations) {
         if (iterations < 20) iterations = 20;
         if (iterations > 2000) iterations = 2000;
@@ -36,15 +38,12 @@ static class Significance {
         var result = new SignificanceResult { Iterations = iterations };
         if (plans.Count == 0) return result;
         result.Bars = plans.Sum(p => p.Enter.Length);
-        result.Actual = plans.Sum(p => Equity(p, 0)) / capital - 1;
+        result.Actual = plans.Sum(p => Equity(p, null)) / capital - 1;
         var random = new Random(Seed);
         var nulls = new double[iterations];
         for (int it = 0; it < iterations; it++) {
             double sum = 0;
-            foreach (var plan in plans) {
-                int shift = plan.Enter.Length <= 1 ? 0 : random.Next(1, plan.Enter.Length);
-                sum += Equity(plan, shift);
-            }
+            foreach (var plan in plans) sum += Equity(plan, BlockOrder(plan.Enter.Length, random));
             nulls[it] = sum / capital - 1;
         }
         result.Null = nulls;
@@ -66,9 +65,22 @@ static class Significance {
         internal double Fee, Slip;
         internal bool?[] Enter, Exit;
     }
-    static double Equity(Plan plan,int shift) {
+    // 平稳块自举：块长服从几何分布，均值取 20 根与 n/4 的较小者，保证短区间也能打散。
+    const int MeanBlock = 20;
+    static int[] BlockOrder(int n, Random random) {
+        var order = new int[n];
+        if (n <= 1) return order;
+        double p = 1.0 / Math.Min(MeanBlock, Math.Max(2, n / 4));
+        int i = 0;
+        while (i < n) {
+            int start = random.Next(n), length = 1;
+            while (random.NextDouble() >= p && length < n) length++;
+            for (int k = 0; k < length && i < n; k++, i++) order[i] = (start + k) % n;
+        }
+        return order;
+    }
+    static double Equity(Plan plan,int[] order) {
         var bars = plan.Series.Bars;
-        int n = plan.Enter.Length;
         double cash = plan.Slice, units = 0;
         int pending = 0;
         double last = cash;
@@ -85,8 +97,7 @@ static class Significance {
             pending = 0;
             if (i == plan.End) break;
             int k = i - plan.Start;
-            int source = k - shift;
-            while (source < 0) source += n;
+            int source = order == null ? k : order[k];
             bool? enter = plan.Enter[source], exit = plan.Exit[source];
             if (!enter.HasValue || !exit.HasValue) continue;
             if (enter.Value && exit.Value) continue;

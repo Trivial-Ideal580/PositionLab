@@ -15,6 +15,7 @@ sealed class PortfolioBacktest {
     internal double[] Equity = new double[0], Benchmark = new double[0];
     internal double Initial, Total, Annual, MaxDrawdown, Sharpe, WinRate, Exposure;
     internal int Fills, Skipped, Conflicts, Requested, Used, Rebalances;
+    internal bool Truncated;
     internal readonly List<Fill> Trades = new List<Fill>();
     internal readonly List<SymbolResult> Symbols = new List<SymbolResult>();
 

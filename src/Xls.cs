@@ -182,6 +182,7 @@ static class Xls {
                 uint start = U32(directory, offset + 116);
                 uint size = U32(directory, offset + 120);
                 if (size < U32(file, 56)) continue;
+                if (size > 128u * 1024 * 1024) throw new FormatException("XLS 内嵌数据流超过 128 MB，已拒绝解析。");
                 var data = Chain(file, fat, start, sectorSize);
                 var result = new byte[size];
                 Array.Copy(data, result, (int)Math.Min(size, (uint)data.Length));
@@ -206,6 +207,7 @@ static class Xls {
                 long offset = (long)(sector + 1) * size;
                 if (offset + size > file.Length) break;
                 output.Write(file, (int)offset, size);
+                if (output.Length > 256L * 1024 * 1024) throw new FormatException("XLS 扇区链超过 256 MB，已拒绝解析。");
                 if (sector >= fat.Count) break;
                 sector = fat[(int)sector];
             }

@@ -26,7 +26,7 @@ static class Program {
 
 策略格式与执行
 UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、括号与比较符 >、<、>=、<=、=、==、!=，逻辑 AND、OR、NOT。字段可带历史下标，如 CLOSE[1] 表示上一交易日，最多回看 252 日，负下标会被拒绝。函数：ABS(x)、MIN(a,b)、MAX(a,b)、IF(条件,a,b)、CROSS(a,b) 上穿、CROSSDOWN(a,b) 下穿、SUM(x,n)、AVG(x,n)、COUNT(条件,n)，窗口取 1–252。例 BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3。指标缺失处返回空值并跳过该日，不做填充；未识别字段、负向回看与未知函数在解析期即被拒绝。
-回测从指定区间首日收盘开始判定信号，下一交易日开盘成交，冲突和所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。
+回测从指定区间首日收盘开始判定信号，下一交易日开盘成交，冲突和所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。INIT maxorders=N 设定整轮回测的成交上限（默认 100000），触顶后不再静默停手：结果带截断标记，界面、命令行与审计报告都会告警并把结论判为失败。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。
 策略对比会在同一区间、同一费用参数下批量回测多条规则，列出收益、年化、最大回撤、夏普、成交、胜率与持仓占比，并叠加净值曲线。策略库默认四条预设，可导入规则或加入当前编辑中的规则；点「对比策略」时还会自动并入买入／卖出框里正在编辑的规则。
 
 概率与相关性
@@ -39,7 +39,7 @@ UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、�
 策略页「导入策略 ▾ → 从 Python 代码（.py）」，或命令行 --convert 源文件.py [输出目录]，可把常见的 pandas／numpy／talib 表达式式策略翻译成本文的规则语言。可识别：列访问 df['close'] 与 df.close；rolling(n).mean() → AVG(x,n)；shift(k) → FIELD[k] 或 LAG(x,k)；pct_change() → RET1；ewm(span=12/26) → EMA12／EMA26；np.where → IF；np.maximum／np.minimum → MAX／MIN；abs → ABS；ta.SMA → AVG；ta.CROSS → CROSS；ta.RSI(close,14) → RSI14。变量在同一文件内内联，列名不区分大小写。
 不支持循环、条件分支、类、多返回值函数、自定义函数与任意状态逻辑，遇到时逐条列出原因。转换结果会先通过规则解析器校验，校验不过即判失败。命令行会写出 名称.rule 与 convert-report.txt；界面只加载到编辑框，需要留档请手工另存为 .rule。
 审计报告
-命令行可对任意数据跑完整审计：PositionLab.exe --audit 策略.rule 行情.csv 输出目录 [费用bp] [滑点bp] [资金]。报告写入 audit.md、audit.html、audit-equity.csv 与 audit-significance.csv，包含数据识别结果（编码、分隔符、列映射）、规则静态审计、绩效与分标明细、截断不变性对照、成本敏感性、块自举显著性（零假设分布直方图与经验 p 值）和结论；退出码 0 通过、2 有警告、1 有失败。显著性检验把入场／离场信号沿时间轴环形平移 200 次，在同一价格路径上重跑，p>0.1 时警告「与随机择时无法区分」（固定随机种子，可复现）。界面在「策略审计与回测」页的「导出报告」做同样的事。
+命令行可对任意数据跑完整审计：PositionLab.exe --audit 策略.rule 行情.csv 输出目录 [费用bp] [滑点bp] [资金]。报告写入 audit.md、audit.html、audit-equity.csv 与 audit-significance.csv，包含数据识别结果（编码、分隔符、列映射）、规则静态审计、绩效与分标明细、截断不变性对照、成本敏感性、平稳块自举显著性（零假设分布直方图与经验 p 值）和结论；退出码 0 通过、2 有警告、1 有失败。显著性检验用平稳块自举（块长服从几何分布、均值 20 根）重采样入场／离场信号，在同一价格路径上重跑 200 次，p>0.1 时警告「与随机择时无法区分」（固定随机种子，可复现）。界面在「策略审计与回测」页的「导出报告」做同样的事。
 免责声明与安全
 本程序用于研究、教学和策略验证。评分、样例和回测结果不构成投资建议、收益承诺或交易指令。历史表现和模型估计可能与结果显著偏离。请独立核验源数据的完整性、发布时间、交易与复权假设，并自行承担决策后果。
 程序离线运行，无账号、行情网络请求、券商连接或自动下单。工作数据与编辑内容存放在本次运行的内存中。仅显式导出时写出文件。导出包含敏感持仓时请自行保护文件。演示行情为合成随机序列，不含可预测信号，演示中的模型准确率接近随机水平属预期。";
@@ -128,6 +128,8 @@ UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、�
             text.AppendLine("年化\t" + (100*report.Annual).ToString("0.0",Data.Inv) + "%");
             text.AppendLine("最大回撤\t" + (100*report.MaxDrawdown).ToString("0.0",Data.Inv) + "%");
             text.AppendLine("基准\t" + (100*(benchmark[benchmark.Length-1]/capital-1)).ToString("0.0",Data.Inv) + "%");
+            text.AppendLine("持仓日占比\t" + (100*report.Exposure).ToString("0.0",Data.Inv) + "%");
+            if(report.Truncated) text.AppendLine("警告\t成交笔数达到上限 " + program.MaxOrders + "，此后信号被忽略，结果不可用于结论。请用 INIT maxorders=N 提高上限后重跑。");
             var curve=new StringBuilder("date,equity,benchmark\n");
             for(int d=0;d<days.Length;d++) curve.AppendLine(string.Format(Data.Inv,"{0},{1:R},{2:R}",Data.Day(days[d]),equity[d],benchmark[d]));
             var fills=new StringBuilder("symbol,date,signal,side,price,quantity,fee,pnl,tag\n");
@@ -362,6 +364,15 @@ def signal(df):
         var loopRun=ScriptBacktest.Run(a,a.Bars[0].Date,a.Bars[300].Date,1e5,0,0,loopSource);
         Check(loopRun.Fills.Count==1,"script loop and state");
         Reject(()=>ScriptBacktest.Run(a,a.Bars[0].Date,a.Bars[300].Date,1e5,0,0,"NAME=x\nON BAR\n  FOR k = 1 TO 1000\n    SET z = k\n  END\nEND"),"script loop guard");
+        // 回归：成交上限不能变成静默截断。旧版 MaxOrders=12 且计数器跨 K 线累计，
+        // 12 笔之后所有信号都不执行，回测却照常输出结论。
+        var flipSource="NAME=f\nVAR held = 0\nON BAR\n  IF held = 0 THEN\n    BUY 1\n    SET held = 1\n  ELSE\n    SELL 1\n    SET held = 0\n  END\nEND";
+        var flipRun=ScriptBacktest.Run(a,a.Bars[0].Date,a.Bars[120].Date,1e5,0,0,flipSource);
+        Check(flipRun.Fills.Count>12&&!flipRun.Truncated,"script fills beyond legacy order cap");
+        var cappedRun=ScriptBacktest.Run(a,a.Bars[0].Date,a.Bars[120].Date,1e5,0,0,"NAME=c\nINIT maxorders=5\nVAR held = 0\nON BAR\n  IF held = 0 THEN\n    BUY 1\n    SET held = 1\n  ELSE\n    SELL 1\n    SET held = 0\n  END\nEND");
+        Check(cappedRun.Truncated&&cappedRun.Fills.Count==5,"script order cap is explicit");
+        Check(Script.Parse("NAME=x\nINIT maxorders=7\nON BAR\nEND").MaxOrders==7,"script maxorders parsing");
+        Reject(()=>Script.Parse("NAME=x\nINIT maxorders=0\nON BAR\nEND"),"script maxorders bounds");
         Reject(()=>Script.Parse("ON BAR\n  WHILE CLOSE > 0\n  END\nEND"),"script rejects unknown statement");
         Check(Script.Parse("NAME=样例\nPARAM fast=5\nON BAR\n  IF CLOSE > AVG(CLOSE, fast) THEN\n    BUY 1\n  END\nEND").Name=="样例","script parameter binding");        var scripted=PythonConvert.ConvertScript("ma20 = close.rolling(20).mean()\nif close > ma20:\n    buy = 1\nelse:\n    buy = 0\nsell = close < ma20\n","b");
         Check(scripted.Contains("ON BAR")&&scripted.Contains("ELSE"),"python script branch");
@@ -469,6 +480,12 @@ def signal(df):
         var windMarket=MarketImport.Load(wind,windReport);
         Check(windMarket.ContainsKey("600000")&&windReport.HeaderRows==1,"Wind header detection");
         Near(windMarket["600000"].Bars[0].Volume,1200000,"thousand separators");
+        var dupCsv=Path.Combine(folder,"dup.csv");
+        File.WriteAllText(dupCsv,"symbol,date,open,high,low,close,volume\nT,2024-01-02,10,10.5,9.9,10.2,100\nT,2024-01-02,10,10.5,9.9,77.7,200\nT,2024-01-03,10,11,10,11,300\n",Encoding.UTF8);
+        var dupReport=new ImportReport();
+        var dupMarket=MarketImport.Load(dupCsv,dupReport);
+        Near(dupMarket["T"].Bars[0].Close,77.7,"duplicate date keeps last row");
+        Check(dupReport.Duplicates==1,"duplicate date counted");
         var book=Path.Combine(folder,"600000.xlsx");
         WriteXlsx(book);
         var bookReport=new ImportReport();
@@ -544,6 +561,11 @@ def signal(df):
         var rebalanceSource="NAME=rb\nINIT pool=1 rebalance=monthly\nTARGET AAA = 0.5\nTARGET BBB = 0.5\nVAR done = 0\nON BAR\n  IF done = 0 THEN\n    BUY 1\n    SET done = 1\n  END\nEND";
         var rebalanced=ScriptPortfolio.Run(flatMarket,new[]{"AAA","BBB"},flatDays[0],flatDays[flatDays.Count-1],1e5,0,0,rebalanceSource,true);
         Check(rebalanced.Rebalances>=2,"rebalance events");
+        Check(rebalanced.Exposure>0.9&&rebalanced.Exposure<=1,"pooled exposure computed");
+        // 回归：等分资金槽的持仓占比必须是"有仓天数占比"，不能退化成"有行情天数占比"（后者恒为 100%）。
+        var halfSource="NAME=h\nVAR step = 0\nON BAR\n  SET step = step + 1\n  IF step = 5 THEN\n    BUY 1\n  END\n  IF step = 35 THEN\n    SELL 1\n  END\nEND";
+        var halfHeld=ScriptPortfolio.Run(flatMarket,new[]{"AAA","BBB"},flatDays[0],flatDays[flatDays.Count-1],1e5,0,0,halfSource,false);
+        Check(halfHeld.Exposure>0.3&&halfHeld.Exposure<0.7,"sleeve exposure is holding ratio");
         Check(rebalanced.Trades.Count(t=>t.Tag=="rebalance")>=2,"rebalance fills tagged");
         double unitsA=0,unitsB=0,cashLeft=1e5;
         foreach(var trade in rebalanced.Trades) {

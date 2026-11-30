@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -7,7 +7,9 @@ using System.Text;
 namespace PositionLab {
 sealed class ScriptProgram {
     internal string Name = "";
-    internal int MaxOrders = 12;
+    // 成交笔数上限：防止脚本在长区间里无限下单，但绝不能成为"静默截断"的开关。
+    // 触顶时回测会在 Truncated 上打标记，界面与报告必须显式告警。
+    internal int MaxOrders = 100000;
     internal bool Pooled;
     internal double MaxPosition = 1;
     internal string RebalanceMode = "";
@@ -64,9 +66,10 @@ static class Script {
                     string key = part.Substring(0, split).Trim().ToLowerInvariant();
                     string value = part.Substring(split + 1).Trim();
                     if (key == "pool") program.Pooled = value == "1";
+                    else if (key == "maxorders") program.MaxOrders = (int)Data.Number(value, 1, 1000000);
                     else if (key == "maxposition") program.MaxPosition = Math.Max(0.01, Math.Min(1, Data.Number(value, 0.01, 1)));
                     else if (key == "rebalance") ParseRebalance(program, value);
-                    else throw new FormatException("未知 INIT 键：" + key + "。可用 pool、maxposition、rebalance。");
+                    else throw new FormatException("未知 INIT 键：" + key + "。可用 pool、maxorders、maxposition、rebalance。");
                 }
                 continue;
             }
@@ -274,6 +277,7 @@ sealed class ScriptPortfolio {
             result.Equity[d] = sum; result.Benchmark[d] = bench;
         }
         result.Fills = result.Trades.Count;
+        result.Truncated = runs.Any(r => r.Value.Truncated);
         result.Total = result.Equity[days.Length - 1] / initial - 1;
         result.Annual = Math.Pow(result.Equity[days.Length - 1] / initial, 252.0 / Math.Max(1, days.Length - 1)) - 1;
         result.MaxDrawdown = Stats.Drawdown(new[] { initial }.Concat(result.Equity));
@@ -285,9 +289,9 @@ sealed class ScriptPortfolio {
             double deviation = Stats.Std(returns);
             result.Sharpe = deviation > 0 ? Math.Sqrt(252) * returns.Average() / deviation : double.NaN;
         }
-        int exposed = 0;
-        for (int d = 0; d < days.Length; d++) { if (runs.Any(r => r.Value.Dates.Contains(days[d]))) exposed++; }
-        result.Exposure = (double)exposed / days.Length;
+        // 组合持仓占比取各资金槽"有仓天数占比"的均值（等分资金，权重相同）；
+        // 旧版这里算的是"有多少天有行情"，行情连续时恒为 100%，等于没算。
+        result.Exposure = runs.Count == 0 ? 0 : runs.Average(r => r.Value.Dates.Length == 0 ? 0 : (double)r.Value.Exposure / r.Value.Dates.Length);
         return result;
     }
     internal static PortfolioBacktest Pooled(Dictionary<string,Series> market, string[] symbols, DateTime from, DateTime to, double initial, double fee, double slip, string source) {
@@ -310,7 +314,8 @@ sealed class ScriptPortfolio {
         if (days.Length < 2) throw new FormatException("区间至少需要两个交易日。");
         double cash = initial;
         int capacity = programs[symbols[0]].MaxOrders;
-        int orders = 0;
+        int orders = 0; bool truncated = false; int exposedDays = 0;
+        var heldDays = symbols.ToDictionary(s => s, s => 0);
         var firstClose = symbols.ToDictionary(s => s, s => lastClose[s]);
         var program = programs[symbols[0]];
         var targets = new List<KeyValuePair<string,double>>();
@@ -337,7 +342,8 @@ sealed class ScriptPortfolio {
                 if (index < 0 || index >= bars[symbol].Length || bars[symbol][index].Date != day) continue;
                 Bar bar = bars[symbol][index];
                 foreach (var order in pending[symbol]) {
-                    if (++orders > capacity) break;
+                    if (orders >= capacity) { truncated = true; break; }
+                    orders++;
                     double price = order.Key == "买入" ? bar.Open * (1 + slip) : bar.Open * (1 - slip);
                     if (order.Key == "买入") {
                         double amount = cash * order.Value;
@@ -418,6 +424,9 @@ sealed class ScriptPortfolio {
             result.Equity = result.Equity.Concat(new[] { equity }).ToArray();
             result.Benchmark = result.Benchmark.Concat(new[] { benchmark }).ToArray();
             result.Dates = result.Dates.Concat(new[] { day }).ToArray();
+            bool anyHeld = false;
+            foreach (string symbol in symbols) if (units[symbol] > 1e-9) { anyHeld = true; heldDays[symbol]++; }
+            if (anyHeld) exposedDays++;
             if (d == days.Length - 1) break;
             foreach (string symbol in symbols) {
                 int index = indices[symbol];
@@ -441,7 +450,7 @@ sealed class ScriptPortfolio {
         foreach (string symbol in symbols) {
             result.Symbols.Add(new SymbolResult { Symbol = symbol, Initial = initial / symbols.Length, Final = units[symbol] * lastClose[symbol],
                 Total = 0, Annual = double.NaN, MaxDrawdown = double.NaN, Sharpe = double.NaN, Fills = result.Trades.Count(f => f.Symbol == symbol),
-                Exposure = 0, WinRate = PortfolioBacktest.WinRateOf(result.Trades.Where(f => f.Symbol == symbol).ToList()), Message = null });
+                Exposure = days.Length > 0 ? (double)heldDays[symbol] / days.Length : 0, WinRate = PortfolioBacktest.WinRateOf(result.Trades.Where(f => f.Symbol == symbol).ToList()), Message = null });
         }
         result.Trades.Sort((a, b) => a.Date != b.Date ? a.Date.CompareTo(b.Date) : string.CompareOrdinal(a.Symbol, b.Symbol));
         result.Fills = result.Trades.Count;
@@ -453,7 +462,8 @@ sealed class ScriptPortfolio {
         for (int i = 1; i < result.Equity.Length; i++) returns[i - 1] = result.Equity[i] / result.Equity[i - 1] - 1;
         double sd = Stats.Std(returns);
         result.Sharpe = sd > 0 ? Math.Sqrt(252) * returns.Average() / sd : double.NaN;
-        result.Exposure = 0.5;
+        result.Exposure = days.Length > 0 ? (double)exposedDays / days.Length : 0;
+        result.Truncated = truncated;
         return result;
     }
 }
@@ -468,11 +478,12 @@ sealed class ScriptBacktest {
             Benchmark = new double[end - start + 1], Invested = new double[end - start + 1] };
         double cash = initial, units = 0, basis = 0;
         var pending = new List<KeyValuePair<string,double>>();
-        int orders = 0;
+        int orders = 0; bool truncated = false;
         for (int i = start; i <= end; i++) {
             Bar bar = series.Bars[i]; int j = i - start;
             foreach (var order in pending) {
-                if (++orders > program.MaxOrders) break;
+                if (orders >= program.MaxOrders) { truncated = true; break; }
+                orders++;
                 double price = order.Key == "买入" ? bar.Open * (1 + slip) : bar.Open * (1 - slip);
                 if (order.Key == "买入") {
                     double amount = cash * order.Value;
@@ -509,6 +520,7 @@ sealed class ScriptBacktest {
             pending.AddRange(context.Orders);
             context.Orders.Clear();
         }
+        result.Truncated = truncated;
         return result;
     }
 }

@@ -291,6 +291,7 @@ sealed class Backtest {
     internal double[] Equity, Benchmark, Invested;
     internal readonly List<Fill> Fills=new List<Fill>();
     internal int Start, End, Exposure, Skipped, Conflicts;
+    internal bool Truncated;
     internal double Initial;
     internal static Backtest Run(Series s, DateTime from, DateTime to, double initial, double fee, double slip, Rule rule) {
         if(from>to) throw new FormatException("起始日期必须早于或等于结束日期。");
