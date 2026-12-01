@@ -14,7 +14,7 @@ sealed class Rule {
     internal string Name, Buy, Sell;
     internal const string DefaultBuy = "CLOSE > MA20 AND CLOSE[1] <= MA20[1]";
     internal const string DefaultSell = "CLOSE < MA20 AND CLOSE[1] >= MA20[1]";
-    internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG"};
+    internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG","COST"};
     internal static Rule Load(string path) {
         if (new FileInfo(path).Length > 16384) throw new FormatException("策略文件最多 16 KB。");
         var values = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -38,6 +38,7 @@ sealed class Rule {
             string token=tokens[i];
             if(Series.Fields.Contains(token) && !fields.Contains(token)) fields.Add(token);
             if(Functions.Contains(token) && i+1<tokens.Length && tokens[i+1]=="(" && !functions.Contains(token)) functions.Add(token);
+            if(token=="COST" && !functions.Contains(token)) functions.Add(token);
             if(i>0 && tokens[i]=="[" && i+2<tokens.Length) {
                 int lag;
                 if(int.TryParse(tokens[i+1],out lag) && lag>info.MaxLag) info.MaxLag=lag;
@@ -50,9 +51,13 @@ sealed class Rule {
         return Regex.Matches(input.ToUpperInvariant(),@"[A-Z_][A-Z0-9_]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)|>=|<=|!=|==|\S")
             .Cast<Match>().Select(m=>m.Value).ToArray();
     }
-    internal static Func<Series,int,bool?> Compile(string input) { return new Parser(input,null,null).Parse(); }
+    internal static Func<Series,int,bool?> Compile(string input) { return Compile(input,null); }
+    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost) { return new Parser(input,null,null,cost).Parse(); }
     internal static Func<Series,int,double> Expression(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName) {
-        return new Parser(input,resolve,dynamicName).Numeric();
+        return Expression(input,resolve,dynamicName,null);
+    }
+    internal static Func<Series,int,double> Expression(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName,Func<Series,int,double> cost) {
+        return new Parser(input,resolve,dynamicName,cost).Numeric();
     }
     sealed class Parser {
         static readonly string[] Comparators={">","<",">=","<=","=","==","!="};
@@ -61,9 +66,10 @@ sealed class Rule {
         string Peek { get { return cursor<tokens.Length ? tokens[cursor] : ""; } }
         readonly Func<string,Func<Series,int,double>> resolve;
         readonly Func<string,bool> dynamicName;
+        readonly Func<Series,int,double> cost;
         int lookback;
-        internal Parser(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName) {
-            this.resolve=resolve; this.dynamicName=dynamicName;
+        internal Parser(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName,Func<Series,int,double> cost) {
+            this.resolve=resolve; this.dynamicName=dynamicName; this.cost=cost;
             if (string.IsNullOrWhiteSpace(input) || input.Length > 1200) throw new FormatException("公式长度须为 1–1200 字符。");
             tokens=Tokenizer(input);
             if (tokens.Length > 400) throw new FormatException("公式最多 400 个记号。");
@@ -171,6 +177,11 @@ sealed class Rule {
             }
             string token=Peek;
             if(token.Length==0) throw new FormatException("缺少指标或数值。");
+            if(token=="COST" && !(cursor+1<tokens.Length&&tokens[cursor+1]=="(")) {
+                cursor++;
+                if(Peek=="[") throw new FormatException("COST 不支持历史下标。");
+                return CostField();
+            }
             if(resolve!=null) {
                 var shadow=resolve(token);
                 if(shadow!=null) {
@@ -231,6 +242,7 @@ sealed class Rule {
                 case "AVG": Arity(name,args,2); return Window(args[0],args[1],true);
                 case "COUNT": Arity(name,args,2); return Window(args[0],args[1],false,true);
                 case "LAG": Arity(name,args,2); return Shift(args[0],args[1]);
+                case "COST": Arity(name,args,0); return CostField();
             }
             throw new FormatException("拒绝未知字段或函数：" + name + "。LEAD、未来引用、外部代码等均不可用。");
         }
@@ -243,6 +255,10 @@ sealed class Rule {
         }
         static void Arity(string name,List<Func<Series,int,double>> args,int expected) {
             if(args.Count!=expected) throw new FormatException("函数 " + name + " 需要 " + expected + " 个参数，实际 " + args.Count + " 个。");
+        }
+        Func<Series,int,double> CostField() {
+            if(lookback>0) throw new FormatException("COST 不能用在 LAG／SUM／AVG／COUNT／CROSS 内部。");
+            return (s,i)=>cost==null ? double.NaN : cost(s,i);
         }
         static Func<Series,int,double> Crossing(Func<Series,int,double> a,Func<Series,int,double> b,bool up) {
             return (s,i)=>{
@@ -298,9 +314,11 @@ sealed class Backtest {
         int start=Array.FindIndex(s.Bars,b=>b.Date>=from);
         int end=Array.FindLastIndex(s.Bars,b=>b.Date<=to);
         if(start<0 || end-start<1) throw new FormatException("区间至少需要两个交易日。");
-        var buy=Rule.Compile(rule.Buy); var sell=Rule.Compile(rule.Sell);
+        double cash=initial, units=0, basis=0;
+        Func<Series,int,double> costAt=(series,index)=>units>0 ? basis/units : double.NaN;
+        var buy=Rule.Compile(rule.Buy,costAt); var sell=Rule.Compile(rule.Sell,costAt);
         var result=new Backtest { Start=start,End=end,Initial=initial,Dates=new DateTime[end-start+1],Equity=new double[end-start+1],Benchmark=new double[end-start+1],Invested=new double[end-start+1] };
-        double cash=initial, units=0, basis=0; int pending=0;
+        int pending=0;
         for(int i=start;i<=end;i++) {
             Bar b=s.Bars[i]; int j=i-start;
             if(pending==1 && units==0) {
@@ -324,10 +342,15 @@ sealed class Backtest {
             pending=0;
             if(i==end) continue;
             bool? enter=buy(s,i), exit=sell(s,i);
-            if(!enter.HasValue||!exit.HasValue) { result.Skipped++; continue; }
-            if(enter.Value&&exit.Value) { result.Conflicts++; continue; }
-            if(enter.Value&&units==0) pending=1;
-            if(exit.Value&&units>0) pending=-1;
+            if(units==0) {
+                if(!enter.HasValue) { result.Skipped++; continue; }
+                if(exit.HasValue&&enter.Value&&exit.Value) { result.Conflicts++; continue; }
+                if(enter.Value) pending=1;
+            } else {
+                if(!exit.HasValue) { result.Skipped++; continue; }
+                if(enter.HasValue&&enter.Value&&exit.Value) { result.Conflicts++; continue; }
+                if(exit.Value) pending=-1;
+            }
         }
         return result;
     }
