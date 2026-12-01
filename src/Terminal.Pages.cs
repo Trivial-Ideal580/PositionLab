@@ -236,15 +236,33 @@ partial class Terminal {
     static string Money(double value) {
         if(double.IsNaN(value)||double.IsInfinity(value)) return "—";
         double magnitude=Math.Abs(value);
-        if(magnitude>=1e8) return (value/1e8).ToString("0.####",Data.Inv)+" 亿元";
-        if(magnitude>=1e4) return (value/1e4).ToString("0.####",Data.Inv)+" 万元";
+        if(magnitude>=1e8) return (value/1e8).ToString("0.##",Data.Inv)+" 亿元";
+        if(magnitude>=1e4) return (value/1e4).ToString("0.##",Data.Inv)+" 万元";
         return value.ToString("N0",Data.Inv)+" 元";
     }
 
     static string SubjectValue(StatementSubject subject,double value) {
         if(double.IsNaN(value)||double.IsInfinity(value)) return "—";
         if(subject.Metric!=null&&subject.Metric.Amount) return Money(value);
+        if(subject.Metric==null&&subject.Name.EndsWith("(元)",StringComparison.Ordinal)) return Money(value);
+        if(subject.Metric!=null&&subject.Metric.Percent) return StatementBook.Show(value,2)+"%";
         return StatementBook.Show(value,Math.Abs(value)>=100?0:4);
+    }
+
+    static string GrowthText(double current,double baseline) {
+        if(double.IsNaN(current)||double.IsNaN(baseline)||baseline<=0) return "—";
+        double growth=100*(current/baseline-1);
+        return (growth>=0?"+":"")+growth.ToString("0.0",Data.Inv)+"%";
+    }
+
+    static string DeltaText(double current,double baseline) {
+        if(double.IsNaN(current)||double.IsNaN(baseline)) return "—";
+        double delta=current-baseline;
+        return (delta>=0?"+":"")+delta.ToString("0.00",Data.Inv)+" pct";
+    }
+
+    static string CompareChange(StatementSubject subject,double current,double baseline) {
+        return subject.Metric!=null&&subject.Metric.Percent?DeltaText(current,baseline):GrowthText(current,baseline);
     }
 
     static bool CodeLike(string text) {
@@ -557,7 +575,7 @@ partial class Terminal {
         tools.Controls.Add(ButtonOf("导出报表",()=>{
             var current=statements;
             if(current==null) { SetStatus("请先导入财报。"); return; }
-            using(var dialog=new FolderBrowserDialog{Description="选择 statement.csv 与摘要的输出文件夹"}) {
+            using(var dialog=new FolderBrowserDialog{Description="选择 statement.csv、明细与摘要的输出文件夹"}) {
                 if(dialog.ShowDialog(this)!=DialogResult.OK) return;
                 try {
                     string csv,summary; current.Write(dialog.SelectedPath,out csv,out summary);
@@ -599,7 +617,18 @@ partial class Terminal {
         var subjects=Grid("科目","可见期数值","可见期单季","可见期 TTM","识别");
         MinWidths(subjects,150,110,110,110,90); AlignNumbers(subjects,1,2,3);
         var chart=PanelOf();
-        var viewTabs=ViewTabs(inner,new[]{"单季与 TTM","累计与同比","科目明细","趋势图"},season,cumulative,subjects,chart);
+        var comparePage=PanelOf();
+        int compareHeight=Height>=800?140:86;
+        var compareLayout=Rows(comparePage,compareHeight,-100);
+        var compareNote=Input("",500,true);
+        compareNote.ReadOnly=true; compareNote.Dock=DockStyle.Fill; compareNote.BorderStyle=BorderStyle.None;
+        compareNote.BackColor=Theme.Background; compareNote.ScrollBars=ScrollBars.Vertical; compareNote.WordWrap=true;
+        if(book==null) compareNote.Text="尚未导入财报。导入后可查看最新期与上年同期、上期的逐科目对比。";
+        compareLayout.Controls.Add(compareNote,0,0);
+        var compare=Grid("科目","最新期","上年同期","同比","上期","环比");
+        MinWidths(compare,220,110,110,86,110,86); AlignNumbers(compare,1,2,3,4,5);
+        compareLayout.Controls.Add(compare,0,1);
+        var viewTabs=ViewTabs(inner,new[]{"单季与 TTM","累计与同比","科目明细","历史对比","趋势图"},season,cumulative,subjects,comparePage,chart);
         if(book!=null) {
             for(int i=book.Count-1;i>=0;i--) {
                 season.Rows.Add(Data.Day(book.Periods[i]),Data.Day(book.Available[i]),Money(book.Single("net_profit",i)),
@@ -624,6 +653,47 @@ partial class Terminal {
                 new PlotLine("单季净利润",singleValues,Theme.Accent,true),
                 new PlotLine("TTM 净利润",ttmValues,Theme.Violet)
             },shade:false));
+            int yoyIndex=visible>=0?book.IndexOfPeriod(book.Periods[visible].AddYears(-1)):-1;
+            int prevIndex=visible>0?visible-1:-1;
+            if(prevIndex==yoyIndex) prevIndex=-1;
+            foreach(var subject in book.Subjects) {
+                double current=visible>=0?subject.Values[visible]:double.NaN;
+                double year=yoyIndex>=0?subject.Values[yoyIndex]:double.NaN;
+                double previous=prevIndex>=0?subject.Values[prevIndex]:double.NaN;
+                if(double.IsNaN(current)&&double.IsNaN(year)&&double.IsNaN(previous)) continue;
+                compare.Rows.Add(subject.Name,SubjectValue(subject,current),SubjectValue(subject,year),CompareChange(subject,current,year),
+                    SubjectValue(subject,previous),CompareChange(subject,current,previous));
+            }
+            var summary=new List<string>();
+            if(visible>=0) {
+                var summaryPeriod=book.Periods[visible];
+                string head="最新 "+Data.Day(summaryPeriod)+"（同比 "+(yoyIndex>=0?Data.Day(book.Periods[yoyIndex]):"—")+
+                    (prevIndex>=0?"；上期 "+Data.Day(book.Periods[prevIndex]):"")+"）";
+                summary.Add(head);
+                double summaryRevenue=book.Value("revenue",visible), summaryRevenueY=yoyIndex>=0?book.Value("revenue",yoyIndex):double.NaN;
+                double summaryNet=book.Value("net_profit",visible), summaryNetY=yoyIndex>=0?book.Value("net_profit",yoyIndex):double.NaN;
+                bool ocfDerived=false;
+                double summaryOcf=book.Value("ocf",visible);
+                if(double.IsNaN(summaryOcf)) { double ops=book.Value("ocf_ps",visible), cap=book.Value("share_capital",visible); if(!double.IsNaN(ops)&&!double.IsNaN(cap)) { summaryOcf=ops*cap; ocfDerived=true; } }
+                if(double.IsNaN(summaryOcf)) { double ops=book.Value("ocf_ps",visible), summaryEps=book.Value("eps",visible); if(!double.IsNaN(ops)&&!double.IsNaN(summaryEps)&&summaryEps>0) { summaryOcf=ops*summaryNet/summaryEps; ocfDerived=true; } }
+                double summaryOcfY=yoyIndex>=0?book.Value("ocf",yoyIndex):double.NaN;
+                if(double.IsNaN(summaryOcfY)) { double ops=book.Value("ocf_ps",yoyIndex), cap=book.Value("share_capital",yoyIndex); if(yoyIndex>=0&&!double.IsNaN(ops)&&!double.IsNaN(cap)) summaryOcfY=ops*cap; }
+                if(double.IsNaN(summaryOcfY)) { double ops=book.Value("ocf_ps",yoyIndex), summaryEpsY=book.Value("eps",yoyIndex); if(yoyIndex>=0&&!double.IsNaN(ops)&&!double.IsNaN(summaryEpsY)&&summaryEpsY>0) summaryOcfY=ops*summaryNetY/summaryEpsY; }
+                summary.Add("营收 "+Money(summaryRevenue)+"（同比 "+GrowthText(summaryRevenue,summaryRevenueY)+"）；归母净利 "+Money(summaryNet)+"（同比 "+GrowthText(summaryNet,summaryNetY)+"）；经营现金流"+(ocfDerived?"约 ":" ")+Money(summaryOcf)+"（同比 "+GrowthText(summaryOcf,summaryOcfY)+"）");
+                double summaryGross=book.Value("gross_margin",visible), summaryGrossY=yoyIndex>=0?book.Value("gross_margin",yoyIndex):double.NaN;
+                double summaryMargin=book.Value("net_margin",visible), summaryMarginY=yoyIndex>=0?book.Value("net_margin",yoyIndex):double.NaN;
+                double summaryRoe=book.Value("roe",visible), summaryRoeY=yoyIndex>=0?book.Value("roe",yoyIndex):double.NaN;
+                double summaryDebt=book.Value("debt_ratio",visible), summaryDebtY=yoyIndex>=0?book.Value("debt_ratio",yoyIndex):double.NaN;
+                summary.Add("毛利率 "+StatementBook.Show(summaryGross,2)+"%（"+DeltaText(summaryGross,summaryGrossY)+"）；净利率 "+StatementBook.Show(summaryMargin,2)+"%（"+DeltaText(summaryMargin,summaryMarginY)+
+                    "）；ROE "+StatementBook.Show(summaryRoe,2)+"%（"+DeltaText(summaryRoe,summaryRoeY)+"）；资产负债率 "+StatementBook.Show(summaryDebt,2)+"%（"+DeltaText(summaryDebt,summaryDebtY)+"）");
+                double summaryAssets=book.Value("assets",visible), summaryEquity=book.Value("equity",visible);
+                if(!double.IsNaN(summaryRevenue)&&!double.IsNaN(summaryNet)&&!double.IsNaN(summaryAssets)&&!double.IsNaN(summaryEquity)&&summaryRevenue>0&&summaryAssets>0&&summaryEquity>0) {
+                    double marginEnd=100*summaryNet/summaryRevenue, turnover=summaryRevenue/summaryAssets, multiplier=summaryAssets/summaryEquity, roeEnd=100*summaryNet/summaryEquity;
+                    summary.Add("杜邦（期末归母口径）：净利率 "+StatementBook.Show(marginEnd,2)+"% × 资产周转 "+turnover.ToString("0.00",Data.Inv)+
+                        " × 权益乘数 "+multiplier.ToString("0.00",Data.Inv)+" = ROE "+StatementBook.Show(roeEnd,2)+"%");
+                }
+            }
+            compareNote.Text=string.Join("\r\n",summary.ToArray());
         } else {
             var blank=Note("尚未导入财报。点击「导入财报」选择同花顺／Wind 导出的 .xls、.xlsx 或 CSV。");
             chart.Controls.Add(blank);

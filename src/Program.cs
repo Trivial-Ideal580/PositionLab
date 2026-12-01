@@ -12,9 +12,9 @@ static class Program {
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
     internal const string Help=@"导入文件
-行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。格式按文件内容判定（ZIP 头→XLSX，OLE 头→XLS，其余按文本），不只看扩展名：同花顺把 GBK 制表符文本直接存成 .xlsx 也能读。程序会探测编码（UTF-8／GBK）、分隔符与换行（LF、CRLF、仅 CR），并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／时间／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／总手／volume；日期后的「,二」星期后缀会被忽略。也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 600000.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零；「总手」按手乘以 100 换算为股。同一标的日期重复时保留最后一条并计数。程序不会自动补停牌、缺失交易日和公司行动。
+行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。格式按文件内容判定（ZIP 头→XLSX，OLE 头→XLS，其余按文本），不只看扩展名：同花顺把 GBK 制表符文本直接存成 .xlsx 也能读。程序会探测编码（UTF-8／GBK）、分隔符与换行（LF、CRLF、仅 CR），并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／时间／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／总手／volume；日期后的「,二」星期后缀会被忽略。也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 123456.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零；「总手」按手乘以 100 换算为股。同一标的日期重复时保留最后一条并计数。程序不会自动补停牌、缺失交易日和公司行动。
 
-财报支持同花顺／Wind 导出的 XLS、XLSX 与 CSV，也可直接导入下载的定期报告 PDF（文字版）。表格要求单公司多期、科目在行、报告期在列，数值为年初至今累计；一列一个报告期，列顺序不限（程序按日期升序重排）。PDF 会自动识别报告期、证券代码与金额单位，从合并利润表／现金流量表／资产负债表提取营业总收入、归母净利润、扣非净利润、经营现金流、基本每股收益、ROE、资产负债率、毛利率、净利率、每股净资产等，并同时提取上年同期对比列；扫描件或图片型 PDF 没有文本层，无法提取。一次可选择多份 PDF／表格合并为多期，单季与 TTM 需要连续四期。界面「财报基本面」或命令行 --statements 财报.xls 输出目录（也接受 .pdf、.xlsx、.csv）会生成 statement.csv 与 statement-summary.txt。单季：一季报直接取累计值，二／三／四季报减去上一季累计；TTM 为最近四个单季之和；同比按同口径（单季对单季、TTM 对 TTM），基期不为正时留空。披露日按法定披露期限推算：一季报 4 月 30 日、半年报 8 月 31 日、三季报 10 月 31 日、年报次年 4 月 30 日；文件通常没有公告日期，界面与导出均标注「按法定期限估计」。可见截至日之前的 K 线或模型样本看不到更晚的报告期。财报页的「接入概率模型」用最近可见报告期的 TTM 每股收益与每股净资产推导 ROE、用收盘价÷TTM 每股收益推导 PE，情绪取 0，与概率模型共享同一 available_date 口径。表格科目很多时，未识别科目最多展示前 800 个，关键科目仍会继续识别，不会因超过科目上限整体失败。
+财报支持同花顺／Wind 导出的 XLS、XLSX 与 CSV，也可直接导入下载的定期报告 PDF（文字版）。表格要求单公司多期、科目在行、报告期在列，数值为年初至今累计；一列一个报告期，列顺序不限（程序按日期升序重排）。PDF 会自动识别报告期、证券代码与金额单位，从合并利润表／现金流量表／资产负债表提取营业总收入、归母净利润、扣非净利润、经营现金流、基本每股收益、ROE、资产负债率、毛利率、净利率、每股净资产等，并同时提取上年同期对比列，三张合并报表的全部行项目（常见 100+ 条）也会保留为明细科目；扫描件或图片型 PDF 没有文本层，无法提取。一次可选择多份 PDF／表格合并为多期，单季与 TTM 需要连续四期。界面「财报基本面」或命令行 --statements 财报.xls 输出目录（也接受 .pdf、.xlsx、.csv）会生成 statement.csv、statement-summary.txt 与 statement-detail.csv。单季：一季报直接取累计值，二／三／四季报减去上一季累计；TTM 为最近四个单季之和；同比按同口径（单季对单季、TTM 对 TTM），基期不为正时留空。披露日按法定披露期限推算：一季报 4 月 30 日、半年报 8 月 31 日、三季报 10 月 31 日、年报次年 4 月 30 日；文件通常没有公告日期，界面与导出均标注「按法定期限估计」。可见截至日之前的 K 线或模型样本看不到更晚的报告期。财报页的「接入概率模型」用最近可见报告期的 TTM 每股收益与每股净资产推导 ROE、用收盘价÷TTM 每股收益推导 PE，情绪取 0，与概率模型共享同一 available_date 口径。财报页的「历史对比」逐科目给出最新期、上年同期、同比、上期、环比，并汇总营收／归母净利／经营现金流同比、毛利率／净利率／ROE／资产负债率变化和期末归母口径的杜邦拆解。表格科目很多时，未识别科目最多展示前 800 个，关键科目仍会继续识别，不会因超过科目上限整体失败。
 
 基本面与信息面使用 UTF-8 CSV。字段为 symbol,available_date,roe,pe,sentiment。ROE 按百分点输入，例如 12.5；sentiment 范围为 -1 到 1。每个收盘日须录入当时已知的 ROE、PE 和情绪快照。盘后披露请从下一可用交易日起纳入。模型仅使用精确匹配的行，缺失日不填补。
 
@@ -299,10 +299,12 @@ static class Verify {
             "归属于上市公 15,913 14,392 14,392 10.6 42,808 38,704 38,704 10.6",
             "司股东的扣除","非经常性损益","的净利润",
             "合并利润表","营业总收入 296,031 271,651","营业成本 192,458 176,716",
+            "税金及附加 10,000 9,000","销售费用 5,000 4,500",
             "归属于母公司股东的净利 44,403 42,780","基本每股收益 2.062 2.019",
             "合并现金流量表","经营活动产生的现金流量净额 92,700 75,315",
-            "合并资产负债表","资产总计 915,140 903,830","负债合计 373,646 300,203",
-            "归属于母公司所有者权益 444,569 512,016","股本 21,689 19,869"
+            "销售商品、提供劳务收到的现金 320,000 300,000",
+            "合并资产负债表","资产总计 915,140 903,830","货币资金 100,000 90,000","负债合计 373,646 300,203",
+            "归属于母公司所有者权益 444,569 512,016","少数股东权益 30,000 28,000","股本 21,689 19,869"
         };
         var codes = new Dictionary<char,int>();
         foreach (string line in lines) foreach (char ch in line) if (!codes.ContainsKey(ch)) codes[ch] = 0x0101 + codes.Count;
@@ -538,32 +540,32 @@ def signal(df):
         Check(roundtrip.Count==3&&snapshot.Count==516,"CSV sample import");
         Near(roundtrip["DEMO-A"].Bars.Last().Close,a.Bars.Last().Close,"CSV price roundtrip");
         Check(Data.Holdings(Path.Combine(sample,"positions.csv")).Count==2,"holdings CSV");
-        var ths=Path.Combine(folder,"600000.csv");
+        var ths=Path.Combine(folder,"123456.csv");
         File.WriteAllText(ths,"日期,开盘,最高,最低,收盘,成交量\n2024-01-02,10,10.5,9.9,10.2,12000\n2024-01-03,10.2,10.8,10.1,10.6,15000\n2024-01-04,10.6,11,10.5,10.9,18000\n",Encoding.GetEncoding(936));
         var thsReport=new ImportReport();
         var thsMarket=MarketImport.Load(ths,thsReport);
-        Check(thsMarket.ContainsKey("600000")&&thsMarket["600000"].Bars.Length==3,"THS csv import");
+        Check(thsMarket.ContainsKey("123456")&&thsMarket["123456"].Bars.Length==3,"THS csv import");
         Check(thsReport.Encoding=="GBK","GBK detection");
-        Near(thsMarket["600000"].Bars[2].Close,10.9,"THS close");
+        Near(thsMarket["123456"].Bars[2].Close,10.9,"THS close");
         var wind=Path.Combine(folder,"wind.csv");
-        File.WriteAllText(wind,"Wind 导出：日频\nwind_code,trade_dt,open,high,low,close,volume\n600000.SH,2024/1/2,10,10.5,9.9,10.2,\"1,200,000\"\n600000.SH,2024/1/3,10.2,10.8,10.1,10.6,\"1,500,000\"\n",Encoding.UTF8);
+        File.WriteAllText(wind,"Wind 导出：日频\nwind_code,trade_dt,open,high,low,close,volume\n123456.SH,2024/1/2,10,10.5,9.9,10.2,\"1,200,000\"\n123456.SH,2024/1/3,10.2,10.8,10.1,10.6,\"1,500,000\"\n",Encoding.UTF8);
         var windReport=new ImportReport();
         var windMarket=MarketImport.Load(wind,windReport);
-        Check(windMarket.ContainsKey("600000")&&windReport.HeaderRows==1,"Wind header detection");
-        Near(windMarket["600000"].Bars[0].Volume,1200000,"thousand separators");
+        Check(windMarket.ContainsKey("123456")&&windReport.HeaderRows==1,"Wind header detection");
+        Near(windMarket["123456"].Bars[0].Volume,1200000,"thousand separators");
         var dupCsv=Path.Combine(folder,"dup.csv");
         File.WriteAllText(dupCsv,"symbol,date,open,high,low,close,volume\nT,2024-01-02,10,10.5,9.9,10.2,100\nT,2024-01-02,10,10.5,9.9,77.7,200\nT,2024-01-03,10,11,10,11,300\n",Encoding.UTF8);
         var dupReport=new ImportReport();
         var dupMarket=MarketImport.Load(dupCsv,dupReport);
         Near(dupMarket["T"].Bars[0].Close,77.7,"duplicate date keeps last row");
         Check(dupReport.Duplicates==1,"duplicate date counted");
-        var book=Path.Combine(folder,"600000.xlsx");
+        var book=Path.Combine(folder,"123456.xlsx");
         WriteXlsx(book);
         var bookReport=new ImportReport();
         var bookMarket=MarketImport.Load(book,bookReport);
-        Check(bookMarket.ContainsKey("600000")&&bookMarket["600000"].Bars.Length==2,"xlsx import");
-        Near(bookMarket["600000"].Bars[0].Close,10.2,"xlsx numeric cell");
-        Check(bookMarket["600000"].Bars[0].Date==new DateTime(2024,1,2)&&bookReport.Format=="XLSX","xlsx date serial");
+        Check(bookMarket.ContainsKey("123456")&&bookMarket["123456"].Bars.Length==2,"xlsx import");
+        Near(bookMarket["123456"].Bars[0].Close,10.2,"xlsx numeric cell");
+        Check(bookMarket["123456"].Bars[0].Date==new DateTime(2024,1,2)&&bookReport.Format=="XLSX","xlsx date serial");
         var thsTextExcel=Path.Combine(folder,"999999.xlsx");
         var thsText=new StringBuilder();
         thsText.Append("时间\t开盘\t最高\t最低\t收盘\t涨幅\t振幅\t总手\t金额\t换手%\t成交次数\t\r");
@@ -604,6 +606,8 @@ def signal(df):
         string statementCsv,statementSummary;
         statementBook.Write(Path.Combine(folder,"statements"),out statementCsv,out statementSummary);
         Check(File.ReadAllLines(statementCsv).Length==17&&File.ReadAllText(statementCsv).Contains("法定期限估计"),"statement csv output");
+        string detailCsv=Path.Combine(folder,"statements","statement-detail.csv");
+        Check(File.Exists(detailCsv)&&File.ReadAllLines(detailCsv).Length>5,"statement detail csv output");
         Check(File.ReadAllText(statementSummary).Contains("按法定期限估计")&&File.ReadAllText(statementSummary).Contains("累计与单季对账：通过"),"statement summary output");
         var statementBars=new List<Bar>(); var statementDay=new DateTime(2024,1,2);
         while(statementDay<=new DateTime(2025,12,31)) {
@@ -652,6 +656,10 @@ def signal(df):
         Near(pdfBook.Value("share_capital",1),21689e6,"pdf share capital");
         Check(Math.Abs(pdfBook.Value("bps",1)-444569e6/21689e6)<1e-3,"pdf bps from share capital");
         Check(pdfBook.Value("debt_ratio",1)>40&&pdfBook.Value("debt_ratio",1)<42,"pdf debt ratio");
+        Check(pdfExtraction.Details.Count>=8&&pdfBook.Subjects.Count>=20,"pdf statement details");
+        Check(pdfBook.Subjects.Any(x=>x.Name.Contains("利润表·税金及附加")),"pdf income detail");
+        Check(pdfBook.Subjects.Any(x=>x.Name.Contains("资产负债表·货币资金")),"pdf balance detail");
+        Check(pdfBook.Subjects.Any(x=>x.Name.Contains("现金流量表·销售商品")),"pdf cash detail");
         var mergedPdf=StatementBook.LoadMany(new[]{pdfFile,pdfFile});
         Check(mergedPdf.Count==2&&mergedPdf.Subjects.Count>=10,"pdf merge");
         var manySubjects=Path.Combine(folder,"many-subjects.csv");
@@ -696,14 +704,6 @@ def signal(df):
         Reject(()=>Script.Parse("NAME=x\nINIT pool=1 rebalance=monthly\nON BAR\nEND"),"rebalance requires target");
         Reject(()=>Script.Parse("NAME=x\nINIT pool=1 rebalance=monthly\nTARGET AAA = 0.7\nTARGET BBB = 0.7\nON BAR\nEND"),"target weight sum");
         Reject(()=>Script.Parse("NAME=x\nINIT bogus=1\nON BAR\nEND"),"unknown init key");
-        var realStatement=@"C:\Users\LiuCL\Downloads\300033_main_report.xls";
-        if(File.Exists(realStatement)) {
-            var realBook=StatementBook.Load(realStatement);
-            Check(realBook.Count>=15&&realBook.Subjects.Count>=20,"sample statement periods and subjects");
-            Check(realBook.Subjects.All(x=>x.Name.Length>0),"sample statement labels");
-            Check(realBook.Reconcile().Count==0,"sample statement reconciliation");
-            Check(double.IsNaN(realBook.Single("net_profit",0)),"sample first period has no single quarter");
-        }
         Check(Rule.Load(Path.Combine(sample,"ma20.rule")).Buy==Rule.DefaultBuy,"rule import");
         var invalid=Path.Combine(folder,"bad.csv");
         File.WriteAllText(invalid,"symbol,date,open,high,low,close,volume\nT,2024-01-01,1,2,1,1\n");

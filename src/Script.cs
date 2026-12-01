@@ -76,7 +76,7 @@ static class Script {
             if (upper.StartsWith("TARGET ")) {
                 string rest = line.Substring(7).Trim();
                 int split = rest.IndexOf('=');
-                if (split <= 0) throw new FormatException("TARGET 格式为 TARGET 代码 = 权重，例如 TARGET 600000 = 0.4。");
+                if (split <= 0) throw new FormatException("TARGET 格式为 TARGET 代码 = 权重，例如 TARGET 123456 = 0.4。");
                 string code = MarketImport.CleanSymbol(rest.Substring(0, split).Trim());
                 if (code.Length == 0) throw new FormatException("TARGET 缺少标的代码：" + line);
                 double weight;

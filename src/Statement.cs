@@ -255,8 +255,8 @@ sealed class StatementBook {
                 subject.TtmYoy[i] = Growth(subject.Ttms[i], subject.Ttms[prior]);
             }
         }
-        var unmatched = Subjects.Where(s => !s.Mapped).Select(s => s.Name).Take(4).ToArray();
-        if (unmatched.Length > 0) Notes.Add("未识别科目（仅展示原始数值）：" + string.Join("、", unmatched) + (Subjects.Count(s => !s.Mapped) > unmatched.Length ? " 等" : "") + "。");
+        var unmatched = Subjects.Where(s => !s.Mapped && !s.Name.Contains("·")).Select(s => s.Name).Take(4).ToArray();
+        if (unmatched.Length > 0) Notes.Add("未识别科目（仅展示原始数值）：" + string.Join("、", unmatched) + (Subjects.Count(s => !s.Mapped && !s.Name.Contains("·")) > unmatched.Length ? " 等" : "") + "。");
     }
     static double Growth(double current,double previous) {
         if (double.IsNaN(current) || double.IsNaN(previous) || previous <= 0) return double.NaN;
@@ -412,6 +412,19 @@ sealed class StatementBook {
         summary = System.IO.Path.Combine(folder, "statement-summary.txt");
         System.IO.File.WriteAllText(csv, Csv(), new UTF8Encoding(true));
         System.IO.File.WriteAllText(summary, Summary(), new UTF8Encoding(true));
+        System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "statement-detail.csv"), DetailCsv(), new UTF8Encoding(true));
+    }
+    internal string DetailCsv() {
+        var text = new StringBuilder();
+        text.Append("subject");
+        foreach (var period in Periods) text.Append(",").Append(Data.Day(period));
+        text.AppendLine();
+        foreach (var subject in Subjects) {
+            text.Append(Data.Escape(subject.Name));
+            foreach (double value in subject.Values) text.Append(",").Append(Num(value));
+            text.AppendLine();
+        }
+        return text.ToString();
     }
     internal string Csv() {
         var text = new StringBuilder();

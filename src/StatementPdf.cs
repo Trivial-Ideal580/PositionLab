@@ -6,8 +6,13 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 namespace PositionLab {
+sealed class StatementDetail {
+    internal string Section = "", Label = "";
+    internal double Current = double.NaN, Prior = double.NaN;
+}
 sealed class PdfStatementExtraction {
     internal List<string[]> Rows = new List<string[]>();
+    internal readonly List<StatementDetail> Details = new List<StatementDetail>();
     internal string Symbol = "", Note = "", UnitText = "元";
     internal DateTime Period;
     internal int Pages;
@@ -111,6 +116,19 @@ static class StatementPdf {
         AddRow(output, "销售净利率", "net_margin", current, prior, hasPrior, true);
         AddRow(output, "净资产收益率", "roe", current, prior, hasPrior, true);
         AddRow(output, "资产负债率", "debt_ratio", current, prior, hasPrior, true);
+        result.Details.AddRange(DetailRows(rows, incomeStart, incomeEnd, "利润表", "稀释每股收益"));
+        result.Details.AddRange(DetailRows(rows, balanceStart, balanceEnd, "资产负债表", "负债和所有者权益"));
+        result.Details.AddRange(DetailRows(rows, cashStart, cashEnd, "现金流量表", "期末现金及现金等价物"));
+        var detailNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var detail in result.Details) {
+            if (detail.Label.Length == 0) continue;
+            string name = detail.Section + "·" + detail.Label + "(元)";
+            if (!detailNames.Add(name)) continue;
+            var row = new List<string> { name };
+            if (hasPrior) row.Add(Format(detail.Prior * scale, false));
+            row.Add(Format(detail.Current * scale, false));
+            output.Add(row.ToArray());
+        }
         result.Rows = output;
         result.Note = "PDF 自动提取（" + pages.Count + " 页，单位 " + result.UnitText + "）：" + Data.Day(result.Period) +
             " 合并报表口径；净利率按归母净利/营收，每股指标按股本（面值 1 元）估算。只包含报告披露的期间，单季/TTM 需要合并多期报告或多期表格。" +
@@ -264,6 +282,56 @@ static class StatementPdf {
             return true;
         }
         return false;
+    }
+    static List<StatementDetail> DetailRows(List<PdfRow> rows,int start,int end,string section,string stopLabel) {
+        var result = new List<StatementDetail>();
+        var seen = new Dictionary<string,int>(StringComparer.Ordinal);
+        int lastNumberRow = -1;
+        for (int i = start + 1; i < end && i < rows.Count; i++) {
+            string raw = rows[i].Text.Trim();
+            if (raw.Length == 0 || SkipDetail(raw)) continue;
+            string cleaned = StripNumbering(raw);
+            var numbers = Numbers(cleaned);
+            if (numbers.Count < 2) {
+                if (result.Count > 0 && i - lastNumberRow <= 2 && cleaned.Length <= 20 && cleaned.Length > 0 && !cleaned.Any(char.IsDigit)
+                    && !cleaned.StartsWith("按", StringComparison.Ordinal) && !cleaned.StartsWith("（", StringComparison.Ordinal)
+                    && !cleaned.StartsWith("(", StringComparison.Ordinal) && !cleaned.StartsWith("其中", StringComparison.Ordinal)
+                    && !cleaned.StartsWith("加", StringComparison.Ordinal) && !cleaned.StartsWith("减", StringComparison.Ordinal))
+                    result[result.Count - 1].Label += cleaned.Replace(" ", "");
+                continue;
+            }
+            var match = Regex.Match(cleaned, @"\(?-?\d[\d,]*(?:\.\d+)?\)?%?");
+            if (!match.Success || match.Index <= 0) continue;
+            string label = CleanDetailLabel(cleaned.Substring(0, match.Index));
+            if (label.Length < 2 || label.Any(char.IsDigit) || !label.Any(ch => ch >= 0x4E00 && ch <= 0x9FFF)) continue;
+            int count;
+            if (seen.TryGetValue(label, out count)) { count++; seen[label] = count; label += "（" + count + "）"; }
+            else seen[label] = 1;
+            result.Add(new StatementDetail { Section = section, Label = label, Current = numbers[0], Prior = numbers[1] });
+            lastNumberRow = i;
+            if (stopLabel.Length > 0 && NoSpace(cleaned).Contains(stopLabel)) break;
+        }
+        return result;
+    }
+    static bool SkipDetail(string raw) {
+        string text = NoSpace(raw);
+        if (text.Length == 0) return true;
+        if (text.Contains("编制单位") || text.Contains("单位：") || text.Contains("币种") || text.Contains("审计类型") ||
+            text.Contains("法定代表人") || text.Contains("主管会计") || text.Contains("会计机构") || text.Contains("合并利润表") ||
+            text.Contains("合并资产负债表") || text.Contains("合并现金流量表") || text.Contains("母公司资产负债表") ||
+            text.Contains("母公司利润表") || text.Contains("母公司现金流量表") || text == "项目" || text.StartsWith("项目附注") ||
+            text.Contains("期末余额") || text.Contains("年初余额") || text.Contains("本期发生额") || text.Contains("上期发生额")) return true;
+        if (text.Contains("季度报告") || text.Contains("半年度报告") || text.Contains("年度报告")) return true;
+        if (text.StartsWith("项目", StringComparison.Ordinal)) return true;
+        if (text.Contains("已重述") || text.Contains("前三季度") || text.Contains("本报告期") || text.Contains("年初至报告期末") ||
+            text.Contains("增减") || text.Contains("（%") || text.Contains("(%)")) return true;
+        if (Regex.IsMatch(raw, @"^\s*20\d{2}\s*年")) return true;
+        return false;
+    }
+    static string CleanDetailLabel(string text) {
+        string label = Regex.Replace(text, @"^(其中|加|减)[：:]\s*", "");
+        label = Regex.Replace(label, @"\s+", "").Trim('：', ':', '、', '，', ',', '·');
+        return label.Length > 50 ? "" : label;
     }
     static string StripNumbering(string text) {
         string value = text.Trim();

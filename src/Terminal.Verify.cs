@@ -119,6 +119,10 @@ partial class Terminal {
         var pdfTable=Children(this).OfType<DataGridView>().FirstOrDefault(g=>string.Equals(Convert.ToString(g.Columns[0].HeaderText),"报告期",StringComparison.Ordinal)&&g.Columns.Count>1);
         if(pdfTable==null||pdfTable.Rows.Count<2) throw new Exception("PDF statement page did not render: "+(pdfTable==null?"missing table":"rows="+pdfTable.Rows.Count));
         capture("fundamentals-pdf.png");
+        await click("历史对比");
+        var compareTable=Children(this).OfType<DataGridView>().FirstOrDefault(g=>g.Columns.Count==6&&string.Equals(Convert.ToString(g.Columns[0].HeaderText),"科目",StringComparison.Ordinal));
+        if(compareTable==null||compareTable.Rows.Count<5) throw new Exception("Historical comparison did not render: "+(compareTable==null?"missing table":"rows="+compareTable.Rows.Count));
+        capture("fundamentals-compare.png");
     }
 
     static IEnumerable<Control> Children(Control root) {
