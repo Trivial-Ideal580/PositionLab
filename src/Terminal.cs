@@ -187,6 +187,10 @@ sealed partial class Terminal : Form {
         using(var dialog=new OpenFileDialog{Filter=filter,CheckFileExists=true,RestoreDirectory=true})
             return dialog.ShowDialog(this)==DialogResult.OK ? dialog.FileName : null;
     }
+    string[] OpenMany(string filter) {
+        using(var dialog=new OpenFileDialog{Filter=filter,CheckFileExists=true,RestoreDirectory=true,Multiselect=true})
+            return dialog.ShowDialog(this)==DialogResult.OK ? dialog.FileNames : null;
+    }
     void SaveSettings() {
         if(!persist) return;
         var bounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;

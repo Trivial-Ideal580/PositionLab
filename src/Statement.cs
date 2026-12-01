@@ -22,10 +22,10 @@ sealed class StatementSubject {
     internal string Key { get { return Metric == null ? "" : Metric.Key; } }
 }
 sealed class StatementBook {
-    internal const int MaxPeriods = 400, MaxSubjects = 400;
+    internal const int MaxPeriods = 1000, MaxSubjects = 5000, MaxUnknownSubjects = 800;
     internal string File = "", Symbol = "", Format = "", Sheet = "";
     internal DateTime[] Periods = new DateTime[0], Available = new DateTime[0];
-    internal int HeaderRow, RawRows, ExtraCells, DuplicatePeriods, DuplicateMetrics;
+    internal int HeaderRow, RawRows, ExtraCells, DuplicatePeriods, DuplicateMetrics, SkippedSubjects;
     internal readonly List<StatementSubject> Subjects = new List<StatementSubject>();
     internal readonly List<StatementMetric> Metrics = new List<StatementMetric>();
     internal readonly List<string> Notes = new List<string>();
@@ -33,6 +33,10 @@ sealed class StatementBook {
         new StatementMetric("net_profit","净利润","元",true,false,true,"净利润(元)","净利润","归属母公司所有者的净利润","归属于母公司所有者的净利润","归母净利润","归母净利润(元)"),
         new StatementMetric("net_profit_deducted","扣非净利润","元",true,false,true,"扣非净利润(元)","扣非净利润","扣除非经常性损益后的净利润","扣除非经常性损益的净利润"),
         new StatementMetric("revenue","营业总收入","元",true,false,true,"营业总收入(元)","营业总收入","营业收入(元)","营业收入"),
+        new StatementMetric("ocf","经营活动现金流量净额","元",true,false,true,"经营活动现金流量净额(元)","经营活动产生的现金流量净额(元)","经营活动产生的现金流量净额"),
+        new StatementMetric("assets","资产总计","元",false,false,true,"资产总计(元)","资产总计","资产合计(元)","资产合计"),
+        new StatementMetric("liabilities","负债合计","元",false,false,true,"负债合计(元)","负债合计"),
+        new StatementMetric("equity","归属于母公司所有者权益","元",false,false,true,"归属于母公司所有者权益(元)","归属于母公司所有者权益","归属于母公司股东权益(元)","归属于母公司股东权益"),
         new StatementMetric("eps","基本每股收益","元",true,false,false,"基本每股收益(元)","基本每股收益","每股收益(元)","每股收益"),
         new StatementMetric("bps","每股净资产","元",false,false,false,"每股净资产(元)","每股净资产"),
         new StatementMetric("ocf_ps","每股经营现金流","元",true,false,false,"每股经营现金流(元)","每股经营现金流","每股经营性现金流(元)"),
@@ -61,11 +65,23 @@ sealed class StatementBook {
 
     internal static StatementBook Load(string path) {
         if (!System.IO.File.Exists(path)) throw new FormatException("文件不存在：" + path);
+        if (Pdf.IsPdf(path)) return LoadPdf(path);
         var report = new ImportReport();
         var rows = MarketImport.ReadRows(path, report);
+        return Build(path, rows, report);
+    }
+    internal static StatementBook LoadPdf(string path) {
+        var extraction = StatementPdf.Extract(path);
+        var report = new ImportReport { Format = "PDF" };
+        var book = Build(path, extraction.Rows, report, extraction.Symbol);
+        book.Format = "PDF";
+        if (extraction.Note.Length > 0) book.Notes.Insert(0, extraction.Note);
+        return book;
+    }
+    static StatementBook Build(string path,List<string[]> rows,ImportReport report,string symbol=null) {
         if (rows.Count == 0) throw new FormatException("文件没有可读取的行。");
         var book = new StatementBook { File = System.IO.Path.GetFileName(path), Format = report.Format, Sheet = report.Sheet, RawRows = rows.Count };
-        book.Symbol = SymbolOf(path);
+        book.Symbol = string.IsNullOrEmpty(symbol) ? SymbolOf(path) : symbol;
         int header = FindHeader(rows);
         if (header < 0) throw new FormatException("找不到财报表头。需要一行同时包含「科目\\时间」与至少两个报告期，或首列科目、其余列为日期。");
         book.HeaderRow = header;
@@ -94,13 +110,13 @@ sealed class StatementBook {
             if (key.Length > 0 && !aliases.ContainsKey(key)) aliases.Add(key, metric);
         }
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        int unknownSubjects = 0;
         for (int r = header + 1; r < rows.Count; r++) {
             var row = rows[r];
             if (row.Length == 0 || row.All(string.IsNullOrWhiteSpace)) continue;
             if (row.Length > head.Length && row.Skip(head.Length).Any(c => !string.IsNullOrWhiteSpace(c))) book.ExtraCells++;
             string name = row[0].Trim();
             if (name.Length == 0) continue;
-            if (book.Subjects.Count >= MaxSubjects) throw new FormatException("最多支持 " + MaxSubjects + " 个科目。");
             StatementMetric metric;
             aliases.TryGetValue(MarketImport.Normalize(name), out metric);
             if (metric != null && seen.Contains(metric.Key)) {
@@ -108,6 +124,10 @@ sealed class StatementBook {
                 book.Notes.Add("科目「" + name + "」与已识别条目重复，已忽略。");
                 continue;
             }
+            // 同花顺/交易所导出的完整报表可能有上千行科目；未识别科目只保留前若干行用于展示，
+            // 但关键科目无论在第几行都要继续识别，不能因为展示上限整体失败。
+            if (metric == null && unknownSubjects >= MaxUnknownSubjects) { book.SkippedSubjects++; continue; }
+            if (book.Subjects.Count >= MaxSubjects) { book.SkippedSubjects++; continue; }
             double scale = metric != null && metric.Amount ? ScaleOf(name) : 1;
             var subject = new StatementSubject { Name = name, Metric = metric };
             subject.Values = new double[n];
@@ -123,12 +143,14 @@ sealed class StatementBook {
             if (parsed == 0) continue;
             if (metric != null) seen.Add(metric.Key);
             book.Subjects.Add(subject);
+            if (metric == null) unknownSubjects++;
         }
         if (book.Subjects.Count == 0) throw new FormatException("表头之后没有可解析的科目行。请确认科目在行、报告期在列。");
         foreach (var metric in Catalog) if (book.Subjects.Any(s => s.Mapped && s.Key == metric.Key)) book.Metrics.Add(metric);
         book.Derive();
         if (book.ExtraCells > 0) book.Notes.Add("有 " + book.ExtraCells + " 行在表头宽度之外带多余单元格，已按表头丢弃。");
         if (book.DuplicateMetrics > 0) book.Notes.Add("忽略重复科目 " + book.DuplicateMetrics + " 行。");
+        if (book.SkippedSubjects > 0) book.Notes.Add("另有 " + book.SkippedSubjects + " 个未识别科目未展示（不影响关键科目的识别与计算）。");
         book.Notes.Add("披露日按法定披露期限推算（一季报 4/30、半年报 8/31、三季报 10/31、年报次年 4/30），文件未提供公告日期，界面上标注「按法定期限估计」。");
         return book;
     }
@@ -138,7 +160,7 @@ sealed class StatementBook {
             bool named = row.Any(c => (c ?? "").Contains("科目"));
             int dates = 0;
             for (int c = 1; c < row.Length; c++) { DateTime day; if (MarketImport.TryDate(row[c], out day)) dates++; }
-            if (dates >= 2 && (named || string.IsNullOrWhiteSpace(row[0]) || !LooksNumeric(row[0]))) return i;
+            if (dates >= 1 && (named || (dates >= 2 && (string.IsNullOrWhiteSpace(row[0]) || !LooksNumeric(row[0]))))) return i;
         }
         return -1;
     }
@@ -326,6 +348,62 @@ sealed class StatementBook {
             }
         }
         return issues;
+    }
+    internal static StatementBook LoadMany(string[] paths) {
+        if (paths == null || paths.Length == 0) throw new FormatException("请选择至少一份财报文件。");
+        var books = new List<StatementBook>();
+        foreach (string path in paths) books.Add(Load(path));
+        return books.Count == 1 ? books[0] : Combine(books);
+    }
+    internal static StatementBook Combine(List<StatementBook> books) {
+        if (books == null || books.Count == 0) throw new FormatException("没有可合并的财报。");
+        var first = books[0];
+        if (CodeLike(first.Symbol)) {
+            foreach (var book in books) {
+                if (CodeLike(book.Symbol) && !string.Equals(book.Symbol, first.Symbol, StringComparison.OrdinalIgnoreCase))
+                    throw new FormatException("不能合并不同标的的财报：" + first.Symbol + " 与 " + book.Symbol + "。");
+            }
+        }
+        var periods = books.SelectMany(b => b.Periods).Distinct().OrderBy(d => d).ToArray();
+        var order = new List<string>();
+        var subjects = new Dictionary<string,StatementSubject>(StringComparer.Ordinal);
+        foreach (var book in books) {
+            foreach (var subject in book.Subjects) {
+                string key = subject.Mapped ? "m:" + subject.Key : "u:" + subject.Name;
+                if (!subjects.ContainsKey(key)) { subjects[key] = subject; order.Add(key); }
+            }
+        }
+        var rows = new List<string[]>();
+        var head = new List<string> { "科目\\时间" };
+        foreach (var day in periods) head.Add(Data.Day(day));
+        rows.Add(head.ToArray());
+        foreach (string key in order) {
+            var representative = subjects[key];
+            var cells = new List<string> { representative.Name };
+            foreach (var day in periods) {
+                double value = double.NaN;
+                foreach (var book in books) {
+                    int index = book.IndexOfPeriod(day);
+                    if (index < 0) continue;
+                    StatementSubject subject = key.StartsWith("m:", StringComparison.Ordinal) ? book.Subject(key.Substring(2)) : book.Subjects.FirstOrDefault(x => x.Name == representative.Name);
+                    if (subject == null) continue;
+                    value = subject.Values[index];
+                    if (!double.IsNaN(value)) break;
+                }
+                if (double.IsNaN(value)) cells.Add("");
+                else if (representative.Metric != null && representative.Metric.Percent) cells.Add(value.ToString("0.####", Data.Inv) + "%");
+                else cells.Add(value.ToString("0.####", Data.Inv));
+            }
+            rows.Add(cells.ToArray());
+        }
+        var report = new ImportReport { Format = "合并" };
+        var combined = Build(first.File, rows, report, first.Symbol);
+        combined.File = first.File + " 等 " + books.Count + " 份";
+        combined.Notes.Insert(0, "合并 " + books.Count + " 份财报的 " + periods.Length + " 个报告期（同名科目取首个非空值）。");
+        return combined;
+    }
+    static bool CodeLike(string text) {
+        return text.Length >= 5 && text.Length <= 6 && text.All(char.IsDigit);
     }
     internal void Write(string folder,out string csv,out string summary) {
         Directory.CreateDirectory(folder);

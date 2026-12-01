@@ -233,6 +233,14 @@ partial class Terminal {
         return Num(item.Latest,"F2");
     }
 
+    static string Money(double value) {
+        if(double.IsNaN(value)||double.IsInfinity(value)) return "—";
+        double magnitude=Math.Abs(value);
+        if(magnitude>=1e8) return (value/1e8).ToString("0.####",Data.Inv)+" 亿元";
+        if(magnitude>=1e4) return (value/1e4).ToString("0.####",Data.Inv)+" 万元";
+        return value.ToString("N0",Data.Inv)+" 元";
+    }
+
     static bool CodeLike(string text) {
         return text.Length>=5&&text.Length<=6&&text.All(char.IsDigit);
     }
@@ -504,18 +512,21 @@ partial class Terminal {
         var state=LabelOf(book==null?"尚未导入财报":book.File+"  ·  标的 "+book.Symbol+"  ·  "+book.Count+" 个报告期  ·  "+book.MappedCount+" 个关键科目",Theme.Small,Theme.Muted);
         state.Margin=new Padding(6,9,10,0); state.AutoEllipsis=true;
         tools.Controls.Add(ButtonOf("导入财报",async ()=>{
-            string path=Open("财报文件|*.xls;*.xlsx;*.xlsm;*.csv|所有文件|*.*");
-            if(path==null) return;
-            await Work(()=>StatementBook.Load(path),b=>{
+            string[] paths=OpenMany("财报文件|*.pdf;*.xls;*.xlsx;*.xlsm;*.csv|PDF 报告|*.pdf|表格|*.xls;*.xlsx;*.xlsm;*.csv|所有文件|*.*");
+            if(paths==null||paths.Length==0) return;
+            await Work(()=>paths.Length==1?StatementBook.Load(paths[0]):StatementBook.LoadMany(paths),b=>{
                 statements=b;
                 fundamentals=null;
                 bool matched=market.ContainsKey(b.Symbol);
                 if(matched) { SetSymbols(b.Symbol); backFrom=backTo=null; }
                 statementAsOf=Selected.Bars.Last().Date;
                 ShowPage(page);
-                string note="已载入 "+b.File+"  ·  "+b.Count+" 个报告期  ·  "+b.Subjects.Count+" 个科目（识别 "+b.MappedCount+" 个）  ·  披露日按法定期限估计";
+                string note="已载入 "+b.File+"  ·  "+b.Count+" 个报告期  ·  "+b.Subjects.Count+" 个科目（识别 "+b.MappedCount+" 个）  ·  披露日按法定期限估计"+
+                    (paths.Length>1?"  ·  已合并 "+paths.Length+" 份文件":"");
                 if(!matched&&CodeLike(b.Symbol)&&CodeLike(selectedSymbol)&&b.Symbol!=selectedSymbol)
                     note+="  ·  注意：财报标的 "+b.Symbol+" 不在行情中，当前标的 "+selectedSymbol+"，请在相关性分析前确认对应关系";
+                if(b.Format=="PDF"&&b.Count<=2)
+                    note+="  ·  单份 PDF 通常只有本期与上年同期；单季/TTM 与概率模型需要一次选择多份报告合并";
                 SetStatus(note);
             });
         },true,103));
@@ -551,22 +562,25 @@ partial class Terminal {
 
         var bar=Flow(); p.Controls.Add(bar,0,1);
         bar.Controls.Add(Note(book==null
-            ? "可读取同花顺／Wind 导出的 .xls、.xlsx 或 CSV：科目在行、报告期在列、数值为年初至今累计。导入后按「可见截至」日期决定哪些报告期可用。"
-            : "累计口径：一季报直接取，二/三/四季报减上一季累计得单季；TTM 为最近四个单季之和。披露日按法定期限推算并标注「按法定期限估计」，可见截至日之前的 K 线取不到更晚的报告期。"));
+            ? "可读取同花顺／Wind 导出的 .xls、.xlsx、CSV，以及定期报告 PDF；可一次选择多份合并成多期。导入后按「可见截至」日期决定哪些报告期可用。"
+            : "累计口径：一季报直接取，二/三/四季报减上一季累计得单季；TTM 为最近四个单季之和。PDF 通常只有本期与上年同期，需合并多份报告才能得到单季/TTM。披露日按法定期限推算并标注「按法定期限估计」，可见截至日之前的 K 线取不到更晚的报告期。"));
 
         int visible=book==null?-1:book.IndexAt(asOfDate);
-        double net=visible<0?double.NaN:book.Ttm("net_profit",visible);
-        double revenue=visible<0?double.NaN:book.Ttm("revenue",visible);
+        double ttmNet=visible<0?double.NaN:book.Ttm("net_profit",visible);
+        double ttmRevenue=visible<0?double.NaN:book.Ttm("revenue",visible);
+        double net=double.IsNaN(ttmNet)?(visible<0?double.NaN:book.Value("net_profit",visible)):ttmNet;
+        double revenue=double.IsNaN(ttmRevenue)?(visible<0?double.NaN:book.Value("revenue",visible)):ttmRevenue;
         double roe=visible<0?double.NaN:book.Value("roe",visible);
         double single=visible<0?double.NaN:book.Single("net_profit",visible);
         double ocf=visible<0?double.NaN:book.Value("ocf_ps",visible);
         double eps=visible<0?double.NaN:book.Ttm("eps",visible);
+        if(double.IsNaN(eps)&&visible>=0) eps=book.Value("eps",visible);
         var cards=PanelIn(p,2);
         Cards(cards,"可见报告期",visible<0?"—":Data.Day(book.Periods[visible]),
-            "单季净利润（元）",visible<0?"—":StatementBook.Show(single,0),
-            "TTM 净利润（元）",visible<0?"—":StatementBook.Show(net,0));
+            "单季净利润",visible<0?"—":Money(single),
+            double.IsNaN(ttmNet)?"累计净利润":"TTM 净利润",visible<0?"—":Money(net));
         var cards2=PanelIn(p,3);
-        Cards(cards2,"TTM 营业总收入（元）",visible<0?"—":StatementBook.Show(revenue,0),
+        Cards(cards2,double.IsNaN(ttmRevenue)?"累计营业总收入":"TTM 营业总收入",visible<0?"—":Money(revenue),
             "净资产收益率",visible<0?"—":StatementBook.Show(roe,2)+"%",
             "现金流质量",visible<0||double.IsNaN(ocf)||double.IsNaN(eps)||Math.Abs(eps)<1e-12?"—":(ocf/eps).ToString("0.00",Data.Inv));
 

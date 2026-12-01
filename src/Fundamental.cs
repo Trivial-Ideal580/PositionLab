@@ -90,8 +90,11 @@ sealed class FundamentalAnalysis {
                 return double.IsNaN(eps) || double.IsNaN(bps) || bps <= 0 ? double.NaN : 100 * eps / bps;
             }
             case "ocf_quality": {
-                double ocf = book.Value("ocf_ps", period), eps = book.Ttm("eps", period);
-                return double.IsNaN(ocf) || double.IsNaN(eps) || eps <= 0 ? double.NaN : ocf / eps;
+                double perShare = book.Value("ocf_ps", period), eps = book.Ttm("eps", period);
+                if (!double.IsNaN(perShare) && !double.IsNaN(eps) && eps > 0) return perShare / eps;
+                double ocf = book.Value("ocf", period), net = book.Ttm("net_profit", period);
+                if (double.IsNaN(net)) net = book.Value("net_profit", period);
+                return double.IsNaN(ocf) || double.IsNaN(net) || Math.Abs(net) < 1e-9 ? double.NaN : ocf / net;
             }
             case "revenue_growth": {
                 double growth = book.TtmYoy("revenue", period);

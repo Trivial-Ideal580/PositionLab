@@ -108,6 +108,13 @@ partial class Terminal {
         await click("持仓透视"); await click("分析组合"); capture("minimum-positions.png");
         await click("财报基本面"); capture("minimum-fundamentals.png");
         await click("数据与声明"); capture("minimum-help.png");
+        Verify.WritePdf(Path.Combine(folder,"statement-pdf.pdf"));
+        statements=StatementBook.Load(Path.Combine(folder,"statement-pdf.pdf"));
+        statementAsOf=statements.Available[statements.Count-1];
+        ShowPage(4);
+        var pdfTable=Children(this).OfType<DataGridView>().FirstOrDefault(g=>string.Equals(Convert.ToString(g.Columns[0].HeaderText),"报告期",StringComparison.Ordinal)&&g.Columns.Count>1);
+        if(pdfTable==null||pdfTable.Rows.Count<2) throw new Exception("PDF statement page did not render: "+(pdfTable==null?"missing table":"rows="+pdfTable.Rows.Count));
+        capture("fundamentals-pdf.png");
     }
 
     static IEnumerable<Control> Children(Control root) {

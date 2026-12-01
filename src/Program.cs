@@ -14,7 +14,7 @@ static class Program {
     internal const string Help=@"导入文件
 行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。格式按文件内容判定（ZIP 头→XLSX，OLE 头→XLS，其余按文本），不只看扩展名：同花顺把 GBK 制表符文本直接存成 .xlsx 也能读。程序会探测编码（UTF-8／GBK）、分隔符与换行（LF、CRLF、仅 CR），并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／时间／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／总手／volume；日期后的「,二」星期后缀会被忽略。也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 600000.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零；「总手」按手乘以 100 换算为股。同一标的日期重复时保留最后一条并计数。程序不会自动补停牌、缺失交易日和公司行动。
 
-财报支持同花顺／Wind 导出的 XLS、XLSX 与 CSV。要求单公司多期、科目在行、报告期在列，数值为年初至今累计；一列一个报告期，列顺序不限（程序按日期升序重排）。界面「财报基本面」或命令行 --statements 财报.xls 输出目录 会生成 statement.csv 与 statement-summary.txt。单季：一季报直接取累计值，二／三／四季报减去上一季累计；TTM 为最近四个单季之和；同比按同口径（单季对单季、TTM 对 TTM），基期不为正时留空。披露日按法定披露期限推算：一季报 4 月 30 日、半年报 8 月 31 日、三季报 10 月 31 日、年报次年 4 月 30 日；文件通常没有公告日期，界面与导出均标注「按法定期限估计」。可见截至日之前的 K 线或模型样本看不到更晚的报告期。财报页的「接入概率模型」用最近可见报告期的 TTM 每股收益与每股净资产推导 ROE、用收盘价÷TTM 每股收益推导 PE，情绪取 0，与概率模型共享同一 available_date 口径。
+财报支持同花顺／Wind 导出的 XLS、XLSX 与 CSV，也可直接导入下载的定期报告 PDF（文字版）。表格要求单公司多期、科目在行、报告期在列，数值为年初至今累计；一列一个报告期，列顺序不限（程序按日期升序重排）。PDF 会自动识别报告期、证券代码与金额单位，从合并利润表／现金流量表／资产负债表提取营业总收入、归母净利润、扣非净利润、经营现金流、基本每股收益、ROE、资产负债率、毛利率、净利率、每股净资产等，并同时提取上年同期对比列；扫描件或图片型 PDF 没有文本层，无法提取。一次可选择多份 PDF／表格合并为多期，单季与 TTM 需要连续四期。界面「财报基本面」或命令行 --statements 财报.xls 输出目录（也接受 .pdf、.xlsx、.csv）会生成 statement.csv 与 statement-summary.txt。单季：一季报直接取累计值，二／三／四季报减去上一季累计；TTM 为最近四个单季之和；同比按同口径（单季对单季、TTM 对 TTM），基期不为正时留空。披露日按法定披露期限推算：一季报 4 月 30 日、半年报 8 月 31 日、三季报 10 月 31 日、年报次年 4 月 30 日；文件通常没有公告日期，界面与导出均标注「按法定期限估计」。可见截至日之前的 K 线或模型样本看不到更晚的报告期。财报页的「接入概率模型」用最近可见报告期的 TTM 每股收益与每股净资产推导 ROE、用收盘价÷TTM 每股收益推导 PE，情绪取 0，与概率模型共享同一 available_date 口径。表格科目很多时，未识别科目最多展示前 800 个，关键科目仍会继续识别，不会因超过科目上限整体失败。
 
 基本面与信息面使用 UTF-8 CSV。字段为 symbol,available_date,roe,pe,sentiment。ROE 按百分点输入，例如 12.5；sentiment 范围为 -1 到 1。每个收盘日须录入当时已知的 ROE、PE 和情绪快照。盘后披露请从下一可用交易日起纳入。模型仅使用精确匹配的行，缺失日不填补。
 
@@ -292,6 +292,70 @@ static class Verify {
                 "</sheetData></worksheet>");
         }
     }
+    internal static void WritePdf(string path) {
+        var lines = new List<string>{
+            "2026 年第三季度报告","证券代码：601088","单位：百万元","主要会计数据和财务指标",
+            "加权平均净资 3.42 3.53 3.00 8.81 9.35 8.22",
+            "归属于上市公 15,913 14,392 14,392 10.6 42,808 38,704 38,704 10.6",
+            "司股东的扣除","非经常性损益","的净利润",
+            "合并利润表","营业总收入 296,031 271,651","营业成本 192,458 176,716",
+            "归属于母公司股东的净利 44,403 42,780","基本每股收益 2.062 2.019",
+            "合并现金流量表","经营活动产生的现金流量净额 92,700 75,315",
+            "合并资产负债表","资产总计 915,140 903,830","负债合计 373,646 300,203",
+            "归属于母公司所有者权益 444,569 512,016"
+        };
+        var codes = new Dictionary<char,int>();
+        foreach (string line in lines) foreach (char ch in line) if (!codes.ContainsKey(ch)) codes[ch] = 0x0101 + codes.Count;
+        var content = new StringBuilder();
+        for (int i = 0; i < lines.Count; i++) {
+            content.Append("BT\n/F1 10 Tf\n1 0 0 1 40 ").Append(800 - i * 22).Append(" Tm\n<");
+            foreach (char ch in lines[i]) content.Append(codes[ch].ToString("X4"));
+            content.Append("> Tj\nET\n");
+        }
+        var cmap = new StringBuilder();
+        cmap.Append("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n");
+        cmap.Append("/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n");
+        cmap.Append("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n");
+        cmap.Append("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+        cmap.Append(codes.Count).Append(" beginbfchar\n");
+        foreach (var pair in codes) cmap.Append("<").Append(pair.Value.ToString("X4")).Append("> <").Append(((int)pair.Key).ToString("X4")).Append(">\n");
+        cmap.Append("endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+        var objects = new List<byte[]>();
+        objects.Add(Encoding.ASCII.GetBytes("<< /Type /Catalog /Pages 2 0 R >>"));
+        objects.Add(Encoding.ASCII.GetBytes("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"));
+        objects.Add(Encoding.ASCII.GetBytes("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>"));
+        objects.Add(Encoding.ASCII.GetBytes("<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>"));
+        objects.Add(Encoding.ASCII.GetBytes("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>"));
+        objects.Add(PdfStream(Encoding.ASCII.GetBytes(content.ToString())));
+        objects.Add(PdfStream(Encoding.ASCII.GetBytes(cmap.ToString())));
+        using (var output = new FileStream(path, FileMode.Create, FileAccess.Write)) {
+            Action<string> write = text => {
+                var bytes = Encoding.ASCII.GetBytes(text);
+                output.Write(bytes, 0, bytes.Length);
+            };
+            write("%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n");
+            var offsets = new long[objects.Count + 1];
+            for (int i = 0; i < objects.Count; i++) {
+                offsets[i + 1] = output.Position;
+                write((i + 1) + " 0 obj\n");
+                output.Write(objects[i], 0, objects[i].Length);
+                write("\nendobj\n");
+            }
+            long xref = output.Position;
+            write("xref\n0 " + (objects.Count + 1) + "\n0000000000 65535 f \n");
+            for (int i = 1; i <= objects.Count; i++) write(offsets[i].ToString("D10") + " 00000 n \n");
+            write("trailer\n<< /Size " + (objects.Count + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+        }
+    }
+    static byte[] PdfStream(byte[] body) {
+        var head = Encoding.ASCII.GetBytes("<< /Length " + body.Length + " >>\nstream\n");
+        var tail = Encoding.ASCII.GetBytes("\nendstream");
+        var result = new byte[head.Length + body.Length + tail.Length];
+        Array.Copy(head, 0, result, 0, head.Length);
+        Array.Copy(body, 0, result, head.Length, body.Length);
+        Array.Copy(tail, 0, result, head.Length + body.Length, tail.Length);
+        return result;
+    }
     static void Check(bool ok,string name) { if(!ok) throw new InvalidOperationException(name); }
     static void Near(double a,double b,string name) {Check(Math.Abs(a-b)<1e-8*Math.Max(1,Math.Abs(b)),name+" "+a+" vs "+b);}
     static void Reject(Action action,string name) {
@@ -565,6 +629,30 @@ def signal(df):
         Check(fundamental.Series.All(x=>double.IsNaN(x.ReturnCorr)||(x.ReturnCorr>=-1.0000001&&x.ReturnCorr<=1.0000001)),"fundamental return correlation bounded");
         Check(fundamental.Series.Any(x=>x.RollingSamples>50),"fundamental rolling correlations");
         Check(fundamental.Window>=60&&fundamental.Window<=1000,"fundamental rolling window");
+        var pdfFile=Path.Combine(folder,"601088-q3.pdf");
+        WritePdf(pdfFile);
+        var pdfExtraction=StatementPdf.Extract(pdfFile);
+        Check(pdfExtraction.Period==new DateTime(2026,9,30)&&pdfExtraction.Symbol=="601088","pdf period and symbol");
+        var pdfBook=StatementBook.Load(pdfFile);
+        Check(pdfBook.Format=="PDF"&&pdfBook.Count==2&&pdfBook.Symbol=="601088","pdf statement book");
+        Near(pdfBook.Value("net_profit",1),44403e6,"pdf net profit");
+        Near(pdfBook.Value("net_profit",0),42780e6,"pdf prior net profit");
+        Near(pdfBook.Value("revenue",1),296031e6,"pdf revenue");
+        Near(pdfBook.Value("net_profit_deducted",1),42808e6,"pdf deducted profit");
+        Near(pdfBook.Value("eps",1),2.062,"pdf eps");
+        Near(pdfBook.Value("roe",1),8.81,"pdf reported roe");
+        Near(pdfBook.Value("assets",1),915140e6,"pdf assets");
+        Check(pdfBook.Value("debt_ratio",1)>40&&pdfBook.Value("debt_ratio",1)<42,"pdf debt ratio");
+        var mergedPdf=StatementBook.LoadMany(new[]{pdfFile,pdfFile});
+        Check(mergedPdf.Count==2&&mergedPdf.Subjects.Count>=10,"pdf merge");
+        var manySubjects=Path.Combine(folder,"many-subjects.csv");
+        var manyText=new StringBuilder("科目\\时间,2024-03-31\n");
+        for(int i=0;i<900;i++) manyText.Append("明细科目").Append(i).Append(",1\n");
+        manyText.Append("净利润(元),123456\n");
+        File.WriteAllText(manySubjects,manyText.ToString(),new UTF8Encoding(true));
+        var manyBook=StatementBook.Load(manySubjects);
+        Near(manyBook.Value("net_profit",0),123456,"many subjects keeps key metrics");
+        Check(manyBook.SkippedSubjects>0&&manyBook.Notes.Any(x=>x.Contains("未识别科目")),"many subjects skips safely");
 
         var flatDays=new List<DateTime>(); var flatDay=new DateTime(2024,1,2);
         while(flatDays.Count<60) {
