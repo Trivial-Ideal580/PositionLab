@@ -301,12 +301,15 @@ sealed class ScriptPortfolio {
         var units = symbols.ToDictionary(s => s, s => 0.0);
         var basis = symbols.ToDictionary(s => s, s => 0.0);
         var peak = symbols.ToDictionary(s => s, s => double.NaN);
+        var bars = symbols.ToDictionary(s => s, s => market[s].Bars);
+        var costHistory = symbols.ToDictionary(s => s, s => new double[bars[s].Length]);
+        var peakHistory = symbols.ToDictionary(s => s, s => new double[bars[s].Length]);
+        foreach (string symbol in symbols) for (int k = 0; k < bars[symbol].Length; k++) { costHistory[symbol][k] = double.NaN; peakHistory[symbol][k] = double.NaN; }
         var contexts = symbols.ToDictionary(s => s, s => new ScriptContext {
-            Cost = (series, i) => units[s] > 0 ? basis[s] / units[s] : double.NaN,
-            Peak = (series, i) => units[s] > 0 ? peak[s] : double.NaN
+            Cost = (series, i) => i >= 0 && i < costHistory[s].Length ? costHistory[s][i] : double.NaN,
+            Peak = (series, i) => i >= 0 && i < peakHistory[s].Length ? peakHistory[s][i] : double.NaN
         });
         var programs = symbols.ToDictionary(s => s, s => Script.Parse(source, contexts[s]));
-        var bars = symbols.ToDictionary(s => s, s => market[s].Bars);
         var indices = new Dictionary<string,int>();
         var lastClose = new Dictionary<string,double>();
         var lastHigh = new Dictionary<string,double>();
@@ -431,6 +434,13 @@ sealed class ScriptPortfolio {
                         : (lastHigh.TryGetValue(symbol, out high) ? Math.Max(peak[symbol], high) : peak[symbol]);
                 } else peak[symbol] = double.NaN;
             }
+            foreach (string symbol in symbols) {
+                int index = indices[symbol];
+                if (index >= 0 && index < bars[symbol].Length && bars[symbol][index].Date == day) {
+                    costHistory[symbol][index] = units[symbol] > 0 ? basis[symbol] / units[symbol] : double.NaN;
+                    peakHistory[symbol][index] = units[symbol] > 0 ? peak[symbol] : double.NaN;
+                }
+            }
             double equity = cash;
             double benchmark = 0;
             foreach (string symbol in symbols) {
@@ -488,13 +498,17 @@ sealed class ScriptBacktest {
         int start = Array.FindIndex(series.Bars, b => b.Date >= from);
         int end = Array.FindLastIndex(series.Bars, b => b.Date <= to);
         if (start < 0 || end - start < 1) throw new FormatException("区间至少需要两个交易日。");
-        var cost = new double[] { double.NaN };
-        var peak = new double[] { double.NaN };
-        var context = new ScriptContext { Cost = (s, i) => cost[0], Peak = (s, i) => peak[0] };
+        var costHistory = new double[series.Bars.Length];
+        var peakHistory = new double[series.Bars.Length];
+        for (int k = 0; k < series.Bars.Length; k++) { costHistory[k] = double.NaN; peakHistory[k] = double.NaN; }
+        var context = new ScriptContext {
+            Cost = (s, i) => i >= 0 && i < costHistory.Length ? costHistory[i] : double.NaN,
+            Peak = (s, i) => i >= 0 && i < peakHistory.Length ? peakHistory[i] : double.NaN
+        };
         var program = Script.Parse(source, context);
         var result = new Backtest { Initial = initial, Dates = new DateTime[end - start + 1], Equity = new double[end - start + 1],
             Benchmark = new double[end - start + 1], Invested = new double[end - start + 1] };
-        double cash = initial, units = 0, basis = 0;
+        double cash = initial, units = 0, basis = 0, peak = double.NaN;
         var pending = new List<KeyValuePair<string,double>>();
         int orders = 0; bool truncated = false;
         for (int i = start; i <= end; i++) {
@@ -532,8 +546,9 @@ sealed class ScriptBacktest {
             result.Invested[j] = units * bar.Close;
             result.Benchmark[j] = initial * bar.Close / series.Bars[start].Close;
             if (units > 0) result.Exposure++;
-            cost[0] = units > 0 ? basis / units : double.NaN;
-            peak[0] = units > 0 ? (double.IsNaN(peak[0]) ? bar.High : Math.Max(peak[0], bar.High)) : double.NaN;
+            peak = units > 0 ? (double.IsNaN(peak) ? bar.High : Math.Max(peak, bar.High)) : double.NaN;
+            costHistory[i] = units > 0 ? basis / units : double.NaN;
+            peakHistory[i] = units > 0 ? peak : double.NaN;
             if (i == end) break;
             context.ResetBar();
             foreach (var statement in program.Run) statement(context, series, i);

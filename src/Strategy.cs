@@ -185,8 +185,7 @@ sealed class Rule {
             if((token=="COST"||token=="PEAK") && !(cursor+1<tokens.Length&&tokens[cursor+1]=="(")) {
                 string stateName=token;
                 cursor++;
-                if(Peek=="[") throw new FormatException(stateName + " 不支持历史下标。");
-                return stateName=="COST" ? CostField() : PeakField();
+                return AtLag(stateName=="COST" ? CostField() : PeakField());
             }
             if(resolve!=null) {
                 var shadow=resolve(token);
@@ -248,8 +247,8 @@ sealed class Rule {
                 case "AVG": Arity(name,args,2); return Window(args[0],args[1],true);
                 case "COUNT": Arity(name,args,2); return Window(args[0],args[1],false,true);
                 case "LAG": Arity(name,args,2); return Shift(args[0],args[1]);
-                case "COST": Arity(name,args,0); return CostField();
-                case "PEAK": Arity(name,args,0); return PeakField();
+                case "COST": Arity(name,args,0); return AtLag(CostField());
+                case "PEAK": Arity(name,args,0); return AtLag(PeakField());
             }
             throw new FormatException("拒绝未知字段或函数：" + name + "。LEAD、未来引用、外部代码等均不可用。");
         }
@@ -263,12 +262,19 @@ sealed class Rule {
         static void Arity(string name,List<Func<Series,int,double>> args,int expected) {
             if(args.Count!=expected) throw new FormatException("函数 " + name + " 需要 " + expected + " 个参数，实际 " + args.Count + " 个。");
         }
+        Func<Series,int,double> AtLag(Func<Series,int,double> value) {
+            if(!Take("[")) return value;
+            if(Peek.StartsWith("-")) throw new FormatException("检测到未来取值：" + Peek + "。");
+            int lag;
+            if(!int.TryParse(Peek,out lag)||lag<0||lag>252) throw new FormatException("历史下标须为 0–252。");
+            cursor++;
+            if(!Take("]")) throw new FormatException("缺少右方括号。");
+            return (s,i)=> i<lag ? double.NaN : value(s,i-lag);
+        }
         Func<Series,int,double> CostField() {
-            if(lookback>0) throw new FormatException("COST 不能用在 LAG／SUM／AVG／COUNT／CROSS 内部。");
             return (s,i)=>cost==null ? double.NaN : cost(s,i);
         }
         Func<Series,int,double> PeakField() {
-            if(lookback>0) throw new FormatException("PEAK 不能用在 LAG／SUM／AVG／COUNT／CROSS 内部。");
             return (s,i)=>peak==null ? double.NaN : peak(s,i);
         }
         static Func<Series,int,double> Crossing(Func<Series,int,double> a,Func<Series,int,double> b,bool up) {
@@ -326,8 +332,11 @@ sealed class Backtest {
         int end=Array.FindLastIndex(s.Bars,b=>b.Date<=to);
         if(start<0 || end-start<1) throw new FormatException("区间至少需要两个交易日。");
         double cash=initial, units=0, basis=0, peak=double.NaN;
-        Func<Series,int,double> costAt=(series,index)=>units>0 ? basis/units : double.NaN;
-        Func<Series,int,double> peakAt=(series,index)=>units>0 ? peak : double.NaN;
+        var costHistory=new double[s.Bars.Length];
+        var peakHistory=new double[s.Bars.Length];
+        for(int k=0;k<s.Bars.Length;k++) { costHistory[k]=double.NaN; peakHistory[k]=double.NaN; }
+        Func<Series,int,double> costAt=(series,index)=>index>=0&&index<costHistory.Length ? costHistory[index] : double.NaN;
+        Func<Series,int,double> peakAt=(series,index)=>index>=0&&index<peakHistory.Length ? peakHistory[index] : double.NaN;
         var buy=Rule.Compile(rule.Buy,costAt,peakAt); var sell=Rule.Compile(rule.Sell,costAt,peakAt);
         var result=new Backtest { Start=start,End=end,Initial=initial,Dates=new DateTime[end-start+1],Equity=new double[end-start+1],Benchmark=new double[end-start+1],Invested=new double[end-start+1] };
         int pending=0;
@@ -352,6 +361,8 @@ sealed class Backtest {
             result.Benchmark[j]=initial*b.Close/s.Bars[start].Close;
             if(units>0) result.Exposure++;
             peak=units>0 ? (double.IsNaN(peak) ? b.High : Math.Max(peak,b.High)) : double.NaN;
+            costHistory[i]=units>0 ? basis/units : double.NaN;
+            peakHistory[i]=units>0 ? peak : double.NaN;
             pending=0;
             if(i==end) continue;
             bool? enter=buy(s,i), exit=sell(s,i);
