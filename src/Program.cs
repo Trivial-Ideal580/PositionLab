@@ -12,7 +12,7 @@ static class Program {
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
     internal const string Help=@"导入文件
-行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。程序会探测编码（UTF-8／GBK）、分隔符，并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／volume；也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 600000.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零。同一标的日期重复时保留最后一条并计数。程序不会自动补停牌、缺失交易日和公司行动。
+行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。格式按文件内容判定（ZIP 头→XLSX，OLE 头→XLS，其余按文本），不只看扩展名：同花顺把 GBK 制表符文本直接存成 .xlsx 也能读。程序会探测编码（UTF-8／GBK）、分隔符与换行（LF、CRLF、仅 CR），并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／时间／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／总手／volume；日期后的「,二」星期后缀会被忽略。也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 600000.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零；「总手」按手乘以 100 换算为股。同一标的日期重复时保留最后一条并计数。程序不会自动补停牌、缺失交易日和公司行动。
 
 财报支持同花顺／Wind 导出的 XLS、XLSX 与 CSV。要求单公司多期、科目在行、报告期在列，数值为年初至今累计；一列一个报告期，列顺序不限（程序按日期升序重排）。界面「财报基本面」或命令行 --statements 财报.xls 输出目录 会生成 statement.csv 与 statement-summary.txt。单季：一季报直接取累计值，二／三／四季报减去上一季累计；TTM 为最近四个单季之和；同比按同口径（单季对单季、TTM 对 TTM），基期不为正时留空。披露日按法定披露期限推算：一季报 4 月 30 日、半年报 8 月 31 日、三季报 10 月 31 日、年报次年 4 月 30 日；文件通常没有公告日期，界面与导出均标注「按法定期限估计」。可见截至日之前的 K 线或模型样本看不到更晚的报告期。财报页的「接入概率模型」用最近可见报告期的 TTM 每股收益与每股净资产推导 ROE、用收盘价÷TTM 每股收益推导 PE，情绪取 0，与概率模型共享同一 available_date 口径。
 
@@ -493,6 +493,25 @@ def signal(df):
         Check(bookMarket.ContainsKey("600000")&&bookMarket["600000"].Bars.Length==2,"xlsx import");
         Near(bookMarket["600000"].Bars[0].Close,10.2,"xlsx numeric cell");
         Check(bookMarket["600000"].Bars[0].Date==new DateTime(2024,1,2)&&bookReport.Format=="XLSX","xlsx date serial");
+        var thsTextExcel=Path.Combine(folder,"601088.xlsx");
+        var thsText=new StringBuilder();
+        thsText.Append("时间\t开盘\t最高\t最低\t收盘\t涨幅\t振幅\t总手\t金额\t换手%\t成交次数\t\r");
+        thsText.Append("2024-01-02,二\t10.00\t10.50\t9.90\t10.20\t+2.00%\t5.00%\t12,000\t120,000\t3.00%\t8,000\t\r");
+        thsText.Append("2024-01-03,三\t10.20\t10.80\t10.10\t10.60\t+3.92%\t6.86%\t15,000\t150,000\t3.75%\t9,000\t\r");
+        thsText.Append("2024-01-04,四\t10.60\t11.00\t10.50\t10.90\t+2.83%\t4.72%\t18,000\t180,000\t4.50%\t10,000\t\r");
+        File.WriteAllText(thsTextExcel,thsText.ToString(),Encoding.GetEncoding(936));
+        var thsTextReport=new ImportReport();
+        var thsTextMarket=MarketImport.Load(thsTextExcel,thsTextReport);
+        Check(thsTextMarket.ContainsKey("601088")&&thsTextMarket["601088"].Bars.Length==3,"THS text-as-xlsx import");
+        Check(thsTextReport.Format=="TXT"&&thsTextReport.Encoding=="GBK"&&thsTextReport.Delimiter=="\t","THS text-as-xlsx detection");
+        Check(thsTextMarket["601088"].Bars[0].Date==new DateTime(2024,1,2)&&thsTextMarket["601088"].Bars[2].Date==new DateTime(2024,1,4),"THS weekday date");
+        Near(thsTextMarket["601088"].Bars[0].Close,10.2,"THS text close");
+        Near(thsTextMarket["601088"].Bars[0].Volume,1200000,"THS total lots volume");
+        var thsTextXls=Path.Combine(folder,"601088.xls");
+        File.Copy(thsTextExcel,thsTextXls,true);
+        var thsTextXlsReport=new ImportReport();
+        var thsTextXlsMarket=MarketImport.Load(thsTextXls,thsTextXlsReport);
+        Check(thsTextXlsMarket.ContainsKey("601088")&&thsTextXlsReport.Format=="TXT","THS text-as-xls import");
         var statementFile=Path.Combine(folder,"statements-demo.csv");
         WriteStatementFixture(statementFile);
         var statementBook=StatementBook.Load(statementFile);

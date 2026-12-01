@@ -37,7 +37,7 @@ static class MarketImport {
     static readonly string[] HighNames = { "最高", "最高价", "high", "highprice" };
     static readonly string[] LowNames = { "最低", "最低价", "low", "lowprice" };
     static readonly string[] CloseNames = { "收盘", "收盘价", "最新价", "close", "closeprice", "last", "price" };
-    static readonly string[] VolumeNames = { "成交量", "成交股数", "成交手数", "交易量", "volume", "vol", "turnovervolume" };
+    static readonly string[] VolumeNames = { "成交量", "成交股数", "成交手数", "总手", "总手数", "交易量", "volume", "vol", "turnovervolume" };
     static readonly string[] Ignored = { "名称", "简称", "name", "secname", "securityname", "成交额", "成交金额", "amount", "turnover", "涨跌幅", "振幅", "换手率" };
     internal static readonly string[] DateFormats = { "yyyy-MM-dd", "yyyy-M-d", "yyyy/MM/dd", "yyyy/M/d", "yyyyMMdd",
         "yyyy-MM-dd HH:mm:ss", "yyyy/M/d HH:mm:ss", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd HH:mm", "yyyyMMddHHmmss", "yyyy.MM.dd" };
@@ -107,9 +107,20 @@ static class MarketImport {
     }
 
     internal static List<string[]> ReadRows(string path, ImportReport report) {
-        string extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
-        if (extension == ".xlsx" || extension == ".xlsm") return Xlsx.Read(path, report);
-        if (extension == ".xls") { report.Format = "XLS"; report.Encoding = ""; report.Delimiter = ""; return Xls.Read(path); }
+        // 以文件内容而不是扩展名判定格式：同花顺会把 GBK 制表符文本直接存成 .xlsx。
+        byte[] head = new byte[8];
+        int read = 0;
+        using (var stream = System.IO.File.OpenRead(path)) read = stream.Read(head, 0, head.Length);
+        bool zip = read >= 4 && head[0] == 0x50 && head[1] == 0x4B &&
+            ((head[2] == 0x03 && head[3] == 0x04) || (head[2] == 0x05 && head[3] == 0x06) || (head[2] == 0x07 && head[3] == 0x08));
+        bool cfb = read >= 8 && head[0] == 0xD0 && head[1] == 0xCF && head[2] == 0x11 && head[3] == 0xE0 &&
+            head[4] == 0xA1 && head[5] == 0xB1 && head[6] == 0x1A && head[7] == 0xE1;
+        if (zip) return Xlsx.Read(path, report);
+        if (cfb) { report.Format = "XLS"; report.Encoding = ""; report.Delimiter = ""; return Xls.Read(path); }
+        return ReadText(path, report);
+    }
+
+    static List<string[]> ReadText(string path, ImportReport report) {
         byte[] bytes = System.IO.File.ReadAllBytes(path);
         string encodingName;
         string text = Decode(bytes, out encodingName);
@@ -117,6 +128,7 @@ static class MarketImport {
         if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
         string delimiter = DetectDelimiter(text);
         report.Delimiter = delimiter;
+        report.Format = delimiter == "\t" ? "TXT" : "CSV";
         var rows = new List<string[]>();
         bool quoted = false;
         var current = new List<string>();
@@ -132,8 +144,11 @@ static class MarketImport {
             }
             if (ch == '"') { quoted = true; continue; }
             if (delimiter.IndexOf(ch) >= 0) { current.Add(field.ToString()); field.Length = 0; continue; }
-            if (ch == '\r') continue;
-            if (ch == '\n') { current.Add(field.ToString()); rows.Add(current.ToArray()); current.Clear(); field.Length = 0; continue; }
+            if (ch == '\r' || ch == '\n') {
+                current.Add(field.ToString()); rows.Add(current.ToArray()); current.Clear(); field.Length = 0;
+                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                continue;
+            }
             field.Append(ch);
         }
         if (field.Length > 0 || current.Count > 0) { current.Add(field.ToString()); rows.Add(current.ToArray()); }
@@ -235,6 +250,17 @@ static class MarketImport {
     }
 
     internal static bool TryDate(string text, out DateTime value) {
+        value = default(DateTime);
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        string trimmed = text.Trim();
+        // 同花顺把日期写成「2007-10-09,二」，逗号后面是星期，先取逗号前的日期。
+        int comma = trimmed.IndexOf(',');
+        int wide = trimmed.IndexOf('，');
+        if (wide >= 0 && (comma < 0 || wide < comma)) comma = wide;
+        if (comma > 0 && TryDateCore(trimmed.Substring(0, comma).Trim(), out value)) return true;
+        return TryDateCore(trimmed, out value);
+    }
+    static bool TryDateCore(string text, out DateTime value) {
         value = default(DateTime);
         if (string.IsNullOrWhiteSpace(text)) return false;
         string trimmed = text.Trim();

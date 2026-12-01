@@ -166,7 +166,7 @@ sealed partial class Terminal : Form {
     }
 
     async Task ImportMarket() {
-        string file=Open("行情文件|*.csv;*.txt;*.xlsx;*.xlsm|所有文件|*.*");
+        string file=Open("行情文件|*.csv;*.txt;*.xlsx;*.xlsm;*.xls|所有文件|*.*");
         if(file==null) return;
         await Work(()=>{
             var report=new ImportReport();
