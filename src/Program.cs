@@ -294,7 +294,7 @@ static class Verify {
     }
     internal static void WritePdf(string path) {
         var lines = new List<string>{
-            "2026 年第三季度报告","证券代码：601088","单位：百万元","主要会计数据和财务指标",
+            "2026 年第三季度报告","证券代码：999999","单位：百万元","主要会计数据和财务指标",
             "加权平均净资 3.42 3.53 3.00 8.81 9.35 8.22",
             "归属于上市公 15,913 14,392 14,392 10.6 42,808 38,704 38,704 10.6",
             "司股东的扣除","非经常性损益","的净利润",
@@ -302,7 +302,7 @@ static class Verify {
             "归属于母公司股东的净利 44,403 42,780","基本每股收益 2.062 2.019",
             "合并现金流量表","经营活动产生的现金流量净额 92,700 75,315",
             "合并资产负债表","资产总计 915,140 903,830","负债合计 373,646 300,203",
-            "归属于母公司所有者权益 444,569 512,016"
+            "归属于母公司所有者权益 444,569 512,016","股本 21,689 19,869"
         };
         var codes = new Dictionary<char,int>();
         foreach (string line in lines) foreach (char ch in line) if (!codes.ContainsKey(ch)) codes[ch] = 0x0101 + codes.Count;
@@ -564,7 +564,7 @@ def signal(df):
         Check(bookMarket.ContainsKey("600000")&&bookMarket["600000"].Bars.Length==2,"xlsx import");
         Near(bookMarket["600000"].Bars[0].Close,10.2,"xlsx numeric cell");
         Check(bookMarket["600000"].Bars[0].Date==new DateTime(2024,1,2)&&bookReport.Format=="XLSX","xlsx date serial");
-        var thsTextExcel=Path.Combine(folder,"601088.xlsx");
+        var thsTextExcel=Path.Combine(folder,"999999.xlsx");
         var thsText=new StringBuilder();
         thsText.Append("时间\t开盘\t最高\t最低\t收盘\t涨幅\t振幅\t总手\t金额\t换手%\t成交次数\t\r");
         thsText.Append("2024-01-02,二\t10.00\t10.50\t9.90\t10.20\t+2.00%\t5.00%\t12,000\t120,000\t3.00%\t8,000\t\r");
@@ -573,16 +573,16 @@ def signal(df):
         File.WriteAllText(thsTextExcel,thsText.ToString(),Encoding.GetEncoding(936));
         var thsTextReport=new ImportReport();
         var thsTextMarket=MarketImport.Load(thsTextExcel,thsTextReport);
-        Check(thsTextMarket.ContainsKey("601088")&&thsTextMarket["601088"].Bars.Length==3,"THS text-as-xlsx import");
+        Check(thsTextMarket.ContainsKey("999999")&&thsTextMarket["999999"].Bars.Length==3,"THS text-as-xlsx import");
         Check(thsTextReport.Format=="TXT"&&thsTextReport.Encoding=="GBK"&&thsTextReport.Delimiter=="\t","THS text-as-xlsx detection");
-        Check(thsTextMarket["601088"].Bars[0].Date==new DateTime(2024,1,2)&&thsTextMarket["601088"].Bars[2].Date==new DateTime(2024,1,4),"THS weekday date");
-        Near(thsTextMarket["601088"].Bars[0].Close,10.2,"THS text close");
-        Near(thsTextMarket["601088"].Bars[0].Volume,1200000,"THS total lots volume");
-        var thsTextXls=Path.Combine(folder,"601088.xls");
+        Check(thsTextMarket["999999"].Bars[0].Date==new DateTime(2024,1,2)&&thsTextMarket["999999"].Bars[2].Date==new DateTime(2024,1,4),"THS weekday date");
+        Near(thsTextMarket["999999"].Bars[0].Close,10.2,"THS text close");
+        Near(thsTextMarket["999999"].Bars[0].Volume,1200000,"THS total lots volume");
+        var thsTextXls=Path.Combine(folder,"999999.xls");
         File.Copy(thsTextExcel,thsTextXls,true);
         var thsTextXlsReport=new ImportReport();
         var thsTextXlsMarket=MarketImport.Load(thsTextXls,thsTextXlsReport);
-        Check(thsTextXlsMarket.ContainsKey("601088")&&thsTextXlsReport.Format=="TXT","THS text-as-xls import");
+        Check(thsTextXlsMarket.ContainsKey("999999")&&thsTextXlsReport.Format=="TXT","THS text-as-xls import");
         var statementFile=Path.Combine(folder,"statements-demo.csv");
         WriteStatementFixture(statementFile);
         var statementBook=StatementBook.Load(statementFile);
@@ -636,12 +636,12 @@ def signal(df):
         Check(fundamental.Series.All(x=>double.IsNaN(x.ReturnCorr)||(x.ReturnCorr>=-1.0000001&&x.ReturnCorr<=1.0000001)),"fundamental return correlation bounded");
         Check(fundamental.Series.Any(x=>x.RollingSamples>50),"fundamental rolling correlations");
         Check(fundamental.Window>=60&&fundamental.Window<=1000,"fundamental rolling window");
-        var pdfFile=Path.Combine(folder,"601088-q3.pdf");
+        var pdfFile=Path.Combine(folder,"999999-q3.pdf");
         WritePdf(pdfFile);
         var pdfExtraction=StatementPdf.Extract(pdfFile);
-        Check(pdfExtraction.Period==new DateTime(2026,9,30)&&pdfExtraction.Symbol=="601088","pdf period and symbol");
+        Check(pdfExtraction.Period==new DateTime(2026,9,30)&&pdfExtraction.Symbol=="999999","pdf period and symbol");
         var pdfBook=StatementBook.Load(pdfFile);
-        Check(pdfBook.Format=="PDF"&&pdfBook.Count==2&&pdfBook.Symbol=="601088","pdf statement book");
+        Check(pdfBook.Format=="PDF"&&pdfBook.Count==2&&pdfBook.Symbol=="999999","pdf statement book");
         Near(pdfBook.Value("net_profit",1),44403e6,"pdf net profit");
         Near(pdfBook.Value("net_profit",0),42780e6,"pdf prior net profit");
         Near(pdfBook.Value("revenue",1),296031e6,"pdf revenue");
@@ -649,6 +649,8 @@ def signal(df):
         Near(pdfBook.Value("eps",1),2.062,"pdf eps");
         Near(pdfBook.Value("roe",1),8.81,"pdf reported roe");
         Near(pdfBook.Value("assets",1),915140e6,"pdf assets");
+        Near(pdfBook.Value("share_capital",1),21689e6,"pdf share capital");
+        Check(Math.Abs(pdfBook.Value("bps",1)-444569e6/21689e6)<1e-3,"pdf bps from share capital");
         Check(pdfBook.Value("debt_ratio",1)>40&&pdfBook.Value("debt_ratio",1)<42,"pdf debt ratio");
         var mergedPdf=StatementBook.LoadMany(new[]{pdfFile,pdfFile});
         Check(mergedPdf.Count==2&&mergedPdf.Subjects.Count>=10,"pdf merge");

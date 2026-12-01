@@ -140,7 +140,7 @@ partial class Terminal {
         fundNote.AutoEllipsis=true;
         fundLayout.Controls.Add(fundNote,0,0); fundLayout.SetColumnSpan(fundNote,2);
         var fundGrid=Grid("指标","最新值","收盘 r","20 日 r","近 1 年","近 3 年");
-        MinWidths(fundGrid,130,60,66,76,68,68);
+        MinWidths(fundGrid,130,90,66,76,72,72);
         AlignNumbers(fundGrid,1,2,3,4,5);
         var fundChart=PanelOf();
         fundLayout.Controls.Add(fundGrid,0,1);
@@ -241,6 +241,12 @@ partial class Terminal {
         return value.ToString("N0",Data.Inv)+" 元";
     }
 
+    static string SubjectValue(StatementSubject subject,double value) {
+        if(double.IsNaN(value)||double.IsInfinity(value)) return "—";
+        if(subject.Metric!=null&&subject.Metric.Amount) return Money(value);
+        return StatementBook.Show(value,Math.Abs(value)>=100?0:4);
+    }
+
     static bool CodeLike(string text) {
         return text.Length>=5&&text.Length<=6&&text.All(char.IsDigit);
     }
@@ -287,7 +293,7 @@ partial class Terminal {
         var scopeMenu=new ContextMenuStrip{Font=Theme.Small};
         Button scopeButton=null;
         scopeButton=ButtonOf("",()=>scopeMenu.Show(scopeButton,0,scopeButton.Height),false,152);
-        Action scopeText=()=>{ scopeButton.Text=scopeName()+"  ▾"; scopeButton.AccessibleName="回测范围，"+scopeName(); };
+        Action scopeText=()=>{ scopeButton.Text=scopeName()+"  ▾"; scopeButton.AccessibleName="回测范围，"+scopeName(); scopeButton.Width=Math.Max(152,TextRenderer.MeasureText(scopeButton.Text,Theme.Small).Width+24); };
         foreach(bool all in new[]{false,true}) {
             bool target=all;
             var item=new ToolStripMenuItem(all?"全部标的（等权）":"仅当前标的"){Checked=all==allSymbols};
@@ -596,18 +602,18 @@ partial class Terminal {
         var viewTabs=ViewTabs(inner,new[]{"单季与 TTM","累计与同比","科目明细","趋势图"},season,cumulative,subjects,chart);
         if(book!=null) {
             for(int i=book.Count-1;i>=0;i--) {
-                season.Rows.Add(Data.Day(book.Periods[i]),Data.Day(book.Available[i]),StatementBook.Show(book.Single("net_profit",i),0),
-                    StatementBook.Show(book.Single("revenue",i),0),StatementBook.Show(book.Ttm("net_profit",i),0),StatementBook.Show(book.Ttm("revenue",i),0),
+                season.Rows.Add(Data.Day(book.Periods[i]),Data.Day(book.Available[i]),Money(book.Single("net_profit",i)),
+                    Money(book.Single("revenue",i)),Money(book.Ttm("net_profit",i)),Money(book.Ttm("revenue",i)),
                     Pct(book.SingleYoy("net_profit",i)),Pct(book.TtmYoy("net_profit",i)));
-                cumulative.Rows.Add(Data.Day(book.Periods[i]),StatementBook.Show(book.Value("net_profit",i),0),StatementBook.Show(book.Value("revenue",i),0),
+                cumulative.Rows.Add(Data.Day(book.Periods[i]),Money(book.Value("net_profit",i)),Money(book.Value("revenue",i)),
                     StatementBook.Show(book.Value("gross_margin",i),2),StatementBook.Show(book.Value("net_margin",i),2),
                     StatementBook.Show(book.Value("roe",i),2),StatementBook.Show(book.Value("debt_ratio",i),2),StatementBook.Show(book.Value("eps",i),4));
             }
             for(int i=0;i<book.Subjects.Count;i++) {
                 var subject=book.Subjects[i];
-                subjects.Rows.Add(subject.Name,visible<0?"—":StatementBook.Show(subject.Values[visible],Math.Abs(subject.Values[visible])>=100?0:4),
-                    subject.Mapped&&subject.Metric.Flow&&visible>=0?StatementBook.Show(subject.Singles[visible],Math.Abs(subject.Singles[visible])>=100?0:4):"—",
-                    subject.Mapped&&visible>=0?StatementBook.Show(subject.Ttms[visible],Math.Abs(subject.Ttms[visible])>=100?0:4):"—",
+                subjects.Rows.Add(subject.Name,visible<0?"—":SubjectValue(subject,subject.Values[visible]),
+                    subject.Mapped&&subject.Metric.Flow&&visible>=0?SubjectValue(subject,subject.Singles[visible]):"—",
+                    subject.Mapped&&visible>=0?SubjectValue(subject,subject.Ttms[visible]):"—",
                     subject.Mapped?subject.Metric.Label:"原始科目");
             }
             var days=book.Periods;

@@ -37,6 +37,7 @@ sealed class StatementBook {
         new StatementMetric("assets","资产总计","元",false,false,true,"资产总计(元)","资产总计","资产合计(元)","资产合计"),
         new StatementMetric("liabilities","负债合计","元",false,false,true,"负债合计(元)","负债合计"),
         new StatementMetric("equity","归属于母公司所有者权益","元",false,false,true,"归属于母公司所有者权益(元)","归属于母公司所有者权益","归属于母公司股东权益(元)","归属于母公司股东权益"),
+        new StatementMetric("share_capital","股本","元",false,false,true,"股本(元)","股本","实收资本(元)","实收资本(或股本)(元)","实收资本(或股本)"),
         new StatementMetric("eps","基本每股收益","元",true,false,false,"基本每股收益(元)","基本每股收益","每股收益(元)","每股收益"),
         new StatementMetric("bps","每股净资产","元",false,false,false,"每股净资产(元)","每股净资产"),
         new StatementMetric("ocf_ps","每股经营现金流","元",true,false,false,"每股经营现金流(元)","每股经营现金流","每股经营性现金流(元)"),

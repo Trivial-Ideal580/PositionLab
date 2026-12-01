@@ -64,7 +64,7 @@ sealed partial class Terminal : Form {
         head.Dock=body.Dock=status.Dock=DockStyle.Fill;
         head.Margin=body.Margin=status.Margin=Padding.Empty;
         workspace.Controls.Add(head,0,0); workspace.Controls.Add(body,0,1); workspace.Controls.Add(status,0,2);
-        status.TextAlign=ContentAlignment.MiddleLeft; status.AutoEllipsis=true;
+        status.TextAlign=ContentAlignment.MiddleLeft; status.AutoEllipsis=true; status.AutoSize=false;
         BuildSidebar();
         title.AutoSize=false; title.SetBounds(0,0,500,43); sub.Location=new Point(2,46);
         var top=Flow(); top.Dock=DockStyle.Right; top.Width=295; top.FlowDirection=FlowDirection.RightToLeft; top.Padding=new Padding(0,13,0,0);

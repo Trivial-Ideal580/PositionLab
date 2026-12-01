@@ -131,7 +131,9 @@ partial class Terminal {
     static string Pct(double v) {return Num(v,"P1");}
 
     static string Value(string name,double n) {
-        return new[]{"RET1","MOM20","VOL20"}.Contains(name) ? Pct(n) : Num(n,"#,0.######");
+        if(new[]{"RET1","MOM20","VOL20"}.Contains(name)) return Pct(n);
+        if(name=="VOLUME"||name=="VOLMA5") return Num(n,"N0");
+        return Num(n,"N2");
     }
 
     static void ExportGrid(DataGridView grid,string name,Terminal owner) {

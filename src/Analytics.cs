@@ -88,7 +88,7 @@ sealed class Model {
     }
     void Walk(List<double[]> x,List<double> y,List<DateTime> dates) {
         int n=x.Count;
-        int step=Math.Max(TestSize,(n-MinTrain-TestSize)/MaxFolds);
+        int step=Math.Max(TestSize,(int)Math.Ceiling((n-MinTrain-TestSize)/(double)MaxFolds));
         var pooled=new List<Tuple<double,double>>();
         int correct=0, baseCorrect=0, total=0; double brier=0;
         for(int trainEnd=MinTrain;trainEnd+TestSize<=n;trainEnd+=step) {

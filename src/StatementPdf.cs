@@ -47,13 +47,15 @@ static class StatementPdf {
         bool hasAssets = TryPair(rows, balanceStart, balanceEnd, new[]{"资产总计", "资产合计"}, "", out assets, out priorAssets);
         bool hasLiabilities = TryPair(rows, balanceStart, balanceEnd, new[]{"负债合计"}, "", out liabilities, out priorLiabilities);
         bool hasEquity = TryPair(rows, balanceStart, balanceEnd, new[]{"归属于母公司所有者权益", "归属于母公司股东权益"}, "", out equity, out priorEquity);
+        double shareCapital, priorShareCapital;
+        bool hasShareCapital = TryPair(rows, balanceStart, balanceEnd, new[]{"股本", "实收资本"}, "", out shareCapital, out priorShareCapital);
         if (!hasRevenue || !hasNet)
             throw new FormatException("未能从 PDF 中识别「营业总收入」或「归属于母公司股东的净利润」。该文件可能不是标准定期报告，或报表版式暂不支持；可改用同花顺导出的表格。");
         double scale = result.UnitScale;
         revenue *= scale; priorRevenue *= scale; cost *= scale; priorCost *= scale;
         net *= scale; priorNet *= scale; ocf *= scale; priorOcf *= scale;
         assets *= scale; priorAssets *= scale; liabilities *= scale; priorLiabilities *= scale;
-        equity *= scale; priorEquity *= scale;
+        equity *= scale; priorEquity *= scale; shareCapital *= scale; priorShareCapital *= scale;
         current["net_profit"] = net;
         current["revenue"] = revenue;
         current["eps"] = eps;
@@ -62,6 +64,7 @@ static class StatementPdf {
         if (hasAssets) current["assets"] = assets;
         if (hasLiabilities) current["liabilities"] = liabilities;
         if (hasEquity) current["equity"] = equity;
+        if (hasShareCapital) current["share_capital"] = shareCapital;
         bool hasPrior = hasNet && !double.IsNaN(priorNet) || hasRevenue && !double.IsNaN(priorRevenue);
         if (hasPrior) {
             prior["net_profit"] = priorNet; prior["revenue"] = priorRevenue; prior["eps"] = priorEps;
@@ -70,6 +73,7 @@ static class StatementPdf {
             if (hasAssets) prior["assets"] = priorAssets;
             if (hasLiabilities) prior["liabilities"] = priorLiabilities;
             if (hasEquity) prior["equity"] = priorEquity;
+            if (hasShareCapital) prior["share_capital"] = priorShareCapital;
         }
         var main = MainTable(rows, result.Period);
         double deducted, priorDeducted = double.NaN, reportedRoe = double.NaN, priorReportedRoe = double.NaN;
@@ -99,6 +103,7 @@ static class StatementPdf {
         AddRow(output, "资产总计(元)", "assets", current, prior, hasPrior, false);
         AddRow(output, "负债合计(元)", "liabilities", current, prior, hasPrior, false);
         AddRow(output, "归属于母公司所有者权益(元)", "equity", current, prior, hasPrior, false);
+        AddRow(output, "股本(元)", "share_capital", current, prior, hasPrior, false);
         AddRow(output, "基本每股收益(元)", "eps", current, prior, hasPrior, false);
         AddRow(output, "每股净资产(元)", "bps", current, prior, hasPrior, false);
         AddRow(output, "每股经营现金流(元)", "ocf_ps", current, prior, hasPrior, false);
@@ -108,7 +113,7 @@ static class StatementPdf {
         AddRow(output, "资产负债率", "debt_ratio", current, prior, hasPrior, true);
         result.Rows = output;
         result.Note = "PDF 自动提取（" + pages.Count + " 页，单位 " + result.UnitText + "）：" + Data.Day(result.Period) +
-            " 合并报表口径；只包含报告披露的期间，单季/TTM 需要合并多期报告或多期表格。" +
+            " 合并报表口径；净利率按归母净利/营收，每股指标按股本（面值 1 元）估算。只包含报告披露的期间，单季/TTM 需要合并多期报告或多期表格。" +
             (hasPrior ? " 同时提取了上年同期对比列。" : "");
         return result;
     }
@@ -137,7 +142,10 @@ static class StatementPdf {
         if (values.TryGetValue("assets", out assets) && values.TryGetValue("liabilities", out liabilities) && assets > 0)
             values["debt_ratio"] = 100 * liabilities / assets;
         if (values.TryGetValue("net_profit", out net) && values.TryGetValue("eps", out eps) && net > 0 && eps > 0) {
-            double shares = net / eps;
+            double shares = double.NaN;
+            double shareCapital;
+            if (values.TryGetValue("share_capital", out shareCapital) && shareCapital > 0) shares = shareCapital; // A 股面值通常为 1 元
+            else shares = net / eps;
             if (values.TryGetValue("equity", out equity) && shares > 0) values["bps"] = equity / shares;
             if (values.TryGetValue("ocf", out ocf) && shares > 0) values["ocf_ps"] = ocf / shares;
         }
