@@ -19,6 +19,7 @@ static class FunctionHelp {
         new FunctionDoc("AVG","AVG(x, n)","最近 n 个交易日 x 的算术平均，n 取 1–252；窗口内任一值为空则为空。","AVG(CLOSE, 20)"),
         new FunctionDoc("COUNT","COUNT(条件, n)","最近 n 个交易日中条件成立（> 0.5）的天数，n 取 1–252。","COUNT(CLOSE > MA60, 5) >= 3"),
         new FunctionDoc("LAG","LAG(x, n)","n 个交易日前的 x，n 取 0–252；越界或缺失时为空。字段也可直接写历史下标，如 CLOSE[1]。","LAG(CLOSE, 5)"),
+        new FunctionDoc("HHV","HHV(x, n)","最近 n 个交易日 x 的最高值，n 取 1–252；窗口内任一值为空则为空。HHV(HIGH, n) 为 n 日最高价，HHV(CLOSE, n) 为 n 日最高收盘；可写 HHV(...)[k] 取历史。","HHV(HIGH, 20)"),
         new FunctionDoc("COST","COST 或 COST()","当前持仓的每股平均成本，含买入费用与滑点；空仓时为空值。支持历史下标 COST[n]（0–252），也可放进 LAG／SUM／AVG／COUNT／CROSS。","COST[1] * 1.02 < CLOSE"),
         new FunctionDoc("PEAK","PEAK 或 PEAK()","当前持仓期间的最高价（最高 High），从建仓日起算；空仓时为空值。支持历史下标 PEAK[n]（0–252），也可放进 LAG／SUM／AVG／COUNT／CROSS。","CLOSE < PEAK[1] * 0.9")
     };

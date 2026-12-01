@@ -14,7 +14,7 @@ sealed class Rule {
     internal string Name, Buy, Sell;
     internal const string DefaultBuy = "CLOSE > MA20 AND CLOSE[1] <= MA20[1]";
     internal const string DefaultSell = "CLOSE < MA20 AND CLOSE[1] >= MA20[1]";
-    internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG","COST","PEAK"};
+    internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG","COST","PEAK","HHV"};
     internal static Rule Load(string path) {
         if (new FileInfo(path).Length > 16384) throw new FormatException("策略文件最多 16 KB。");
         var values = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -229,7 +229,7 @@ sealed class Rule {
         Func<Series,int,double> Function(string name,int depth) {
             name=name.ToUpperInvariant();
             if(!Take("(")) throw new FormatException("函数 " + name + " 需要括号。");
-            bool window=name=="LAG"||name=="SUM"||name=="AVG"||name=="COUNT"||name=="CROSS"||name=="CROSSDOWN";
+            bool window=name=="LAG"||name=="SUM"||name=="AVG"||name=="COUNT"||name=="CROSS"||name=="CROSSDOWN"||name=="HHV";
             if(window) lookback++;
             var args=Arguments(depth);
             if(window) lookback--;
@@ -249,6 +249,7 @@ sealed class Rule {
                 case "LAG": Arity(name,args,2); return Shift(args[0],args[1]);
                 case "COST": Arity(name,args,0); return AtLag(CostField());
                 case "PEAK": Arity(name,args,0); return AtLag(PeakField());
+                case "HHV": Arity(name,args,2); return AtLag(Highest(args[0],args[1]));
             }
             throw new FormatException("拒绝未知字段或函数：" + name + "。LEAD、未来引用、外部代码等均不可用。");
         }
@@ -276,6 +277,21 @@ sealed class Rule {
         }
         Func<Series,int,double> PeakField() {
             return (s,i)=>peak==null ? double.NaN : peak(s,i);
+        }
+        static Func<Series,int,double> Highest(Func<Series,int,double> inner,Func<Series,int,double> size) {
+            return (s,i)=>{
+                double width=size(s,i);
+                if(double.IsNaN(width)) return double.NaN;
+                int window=(int)Math.Round(width);
+                if(window<1||window>252||i-window+1<0) return double.NaN;
+                double best=double.NegativeInfinity;
+                for(int k=0;k<window;k++) {
+                    double v=inner(s,i-k);
+                    if(double.IsNaN(v)) return double.NaN;
+                    if(v>best) best=v;
+                }
+                return best;
+            };
         }
         static Func<Series,int,double> Crossing(Func<Series,int,double> a,Func<Series,int,double> b,bool up) {
             return (s,i)=>{

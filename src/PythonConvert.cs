@@ -447,7 +447,8 @@ static class PythonConvert {
                     steps[i + 1].Kind == "call" && steps[i + 2].Kind == "attr" && steps[i + 3].Kind == "call") {
                     int window = Integer(steps[i + 1].Args, "rolling 窗口");
                     if (steps[i + 2].Name == "mean") { node = Call("AVG", node, Number(window)); i += 4; continue; }
-                    throw new FormatException("只支持 rolling(n).mean()，不支持 rolling()." + steps[i + 2].Name + "()。");
+                    if (steps[i + 2].Name == "max") { node = Call("HHV", node, Number(window)); i += 4; continue; }
+                    throw new FormatException("只支持 rolling(n).mean()/max()，不支持 rolling()." + steps[i + 2].Name + "()。");
                 }
                 if (step.Kind == "attr" && step.Name == "ewm" && i + 3 < steps.Count &&
                     steps[i + 1].Kind == "call" && steps[i + 2].Kind == "attr" && steps[i + 2].Name == "mean" && steps[i + 3].Kind == "call") {
@@ -512,6 +513,8 @@ static class PythonConvert {
                     Need(name, args, 2); return Fn("LAG", args[0], args[1]);
                 case "AVG":
                     Need(name, args, 2); return Fn("AVG", args[0], args[1]);
+                case "HHV":
+                    Need(name, args, 2); return Fn("HHV", args[0], args[1]);
             }
             throw new FormatException("不支持的函数：" + name + "()。");
         }
