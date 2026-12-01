@@ -296,7 +296,8 @@ static class StatementPdf {
                 if (result.Count > 0 && i - lastNumberRow <= 2 && cleaned.Length <= 20 && cleaned.Length > 0 && !cleaned.Any(char.IsDigit)
                     && !cleaned.StartsWith("按", StringComparison.Ordinal) && !cleaned.StartsWith("（", StringComparison.Ordinal)
                     && !cleaned.StartsWith("(", StringComparison.Ordinal) && !cleaned.StartsWith("其中", StringComparison.Ordinal)
-                    && !cleaned.StartsWith("加", StringComparison.Ordinal) && !cleaned.StartsWith("减", StringComparison.Ordinal))
+                    && !cleaned.StartsWith("加", StringComparison.Ordinal) && !cleaned.StartsWith("减", StringComparison.Ordinal)
+                    && !cleaned.EndsWith("：", StringComparison.Ordinal) && !cleaned.EndsWith(":", StringComparison.Ordinal))
                     result[result.Count - 1].Label += cleaned.Replace(" ", "");
                 continue;
             }
