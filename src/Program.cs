@@ -25,7 +25,7 @@ static class Program {
 与常见行情软件的口径差异：EMA 以首根收盘价为种子，而非以 SMA 为种子，序列前数十根的 DIF 与 MACD 会有小幅差异；布林带用总体标准差（除以 20）；年化统一按 252 个交易日。跨平台比对前请先统一这些口径。同一标的两根 K 线间隔超过 10 个自然日会计入缺口提示；程序不补停牌与缺失交易日，缺口处的 RET1 只是两端收盘价之差。
 
 策略格式与执行
-UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、括号与比较符 >、<、>=、<=、=、==、!=，逻辑 AND、OR、NOT。字段可带历史下标，如 CLOSE[1] 表示上一交易日，最多回看 252 日，负下标会被拒绝。函数：ABS(x)、MIN(a,b)、MAX(a,b)、IF(条件,a,b)、CROSS(a,b) 上穿、CROSSDOWN(a,b) 下穿、SUM(x,n)、AVG(x,n)、COUNT(条件,n)、LAG(x,n)、COST／COST()；窗口取 1–252，LAG 偏移取 0–252。COST 为当前持仓的每股平均成本（含买入费用与滑点），空仓时为空值，不能放进 LAG／SUM／AVG／COUNT／CROSS，也不支持历史下标。界面「函数说明」列出每个函数的写法、含义与示例。例 BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3。指标缺失处返回空值并跳过该日，不做填充；未识别字段、负向回看与未知函数在解析期即被拒绝。
+UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、括号与比较符 >、<、>=、<=、=、==、!=，逻辑 AND、OR、NOT。字段可带历史下标，如 CLOSE[1] 表示上一交易日，最多回看 252 日，负下标会被拒绝。函数：ABS(x)、MIN(a,b)、MAX(a,b)、IF(条件,a,b)、CROSS(a,b) 上穿、CROSSDOWN(a,b) 下穿、SUM(x,n)、AVG(x,n)、COUNT(条件,n)、LAG(x,n)、COST／COST()、PEAK／PEAK()；窗口取 1–252，LAG 偏移取 0–252。COST 为当前持仓的每股平均成本（含买入费用与滑点）；PEAK 为当前持仓期间的最高价（最高 High，从建仓日起算）。两者空仓时都为空值，不能放进 LAG／SUM／AVG／COUNT／CROSS，也不支持历史下标。界面「函数说明」列出每个函数的写法、含义与示例。例 BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3。指标缺失处返回空值并跳过该日，不做填充；未识别字段、负向回看与未知函数在解析期即被拒绝。
 回测从指定区间首日收盘开始判定信号，下一交易日开盘成交，冲突和所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。INIT maxorders=N 设定整轮回测的成交上限（默认 100000），触顶后不再静默停手：结果带截断标记，界面、命令行与审计报告都会告警并把结论判为失败。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。
 策略对比会在同一区间、同一费用参数下批量回测多条规则，列出收益、年化、最大回撤、夏普、成交、胜率与持仓占比，并叠加净值曲线。策略库默认四条预设，可导入规则或加入当前编辑中的规则；点「对比策略」时还会自动并入买入／卖出框里正在编辑的规则。
 
@@ -423,6 +423,23 @@ static class Verify {
         var costPooled=ScriptPortfolio.Run(costMarket,new[]{"COST-A","COST-B"},costSeries.Bars[0].Date,costSeries.Bars[costSeries.Bars.Length-1].Date,10000,0,0,
             "NAME=c\nINIT pool=1\nVAR held = 0\nON BAR\n  IF held = 0 AND CLOSE > 10.5 THEN\n    BUY 0.4\n    SET held = 1\n  END\n  IF held = 1 AND CLOSE < COST * 0.95 THEN\n    SELL 1\n    SET held = 0\n  END\nEND",true);
         Check(costPooled.Trades.Count(f=>f.Side=="卖出")>=2,"cost pooled");
+        var peakBars=new List<Bar>();
+        for(int i=0;i<costCloses.Length;i++) peakBars.Add(new Bar{Date=new DateTime(2024,1,2).AddDays(i),Open=costCloses[i],High=i==2?12:costCloses[i],Low=costCloses[i],Close=costCloses[i],Volume=1000});
+        var peakSeries=new Series("PEAK",peakBars);
+        var peakRule=new Rule{Name="peak",Buy="CLOSE > 10.5",Sell="CLOSE < PEAK * 0.9"};
+        var peakRun=Backtest.Run(peakSeries,peakSeries.Bars[0].Date,peakSeries.Bars[peakSeries.Bars.Length-1].Date,10000,0,0,peakRule);
+        Check(peakRun.Fills.Count==2&&peakRun.Fills[1].Side=="卖出","peak rule");
+        var flatPeak=Backtest.Run(peakSeries,peakSeries.Bars[0].Date,peakSeries.Bars[peakSeries.Bars.Length-1].Date,10000,0,0,new Rule{Buy="CLOSE > PEAK",Sell="CLOSE < 0"});
+        Check(flatPeak.Fills.Count==0,"peak empty position");
+        Check(Rule.Inspect("PEAK > 0 AND PEAK() > 0").Functions.Count(x=>x=="PEAK")==1,"peak inspect");
+        Check(Rule.Compile("PEAK() > 0")!=null&&Rule.Compile("PEAK() > 0")(peakSeries,0)==null,"peak call syntax");
+        var peakScript=ScriptBacktest.Run(peakSeries,peakSeries.Bars[0].Date,peakSeries.Bars[peakSeries.Bars.Length-1].Date,10000,0,0,
+            "NAME=p\nVAR held = 0\nON BAR\n  IF held = 0 AND CLOSE > 10.5 THEN\n    BUY 1\n    SET held = 1\n  END\n  IF held = 1 AND CLOSE < PEAK * 0.9 THEN\n    SELL 1\n    SET held = 0\n  END\nEND");
+        Check(peakScript.Fills.Any(f=>f.Side=="卖出"),"peak script");
+        var peakMarket=new Dictionary<string,Series>{{"PEAK-A",peakSeries},{"PEAK-B",new Series("PEAK-B",peakBars)}};
+        var peakPooled=ScriptPortfolio.Run(peakMarket,new[]{"PEAK-A","PEAK-B"},peakSeries.Bars[0].Date,peakSeries.Bars[peakSeries.Bars.Length-1].Date,10000,0,0,
+            "NAME=p\nINIT pool=1\nVAR held = 0\nON BAR\n  IF held = 0 AND CLOSE > 10.5 THEN\n    BUY 0.4\n    SET held = 1\n  END\n  IF held = 1 AND CLOSE < PEAK * 0.9 THEN\n    SELL 1\n    SET held = 0\n  END\nEND",true);
+        Check(peakPooled.Trades.Count(f=>f.Side=="卖出")>=2,"peak pooled");
         var python=@"import pandas as pd
 def signal(df):
     close = df['close']

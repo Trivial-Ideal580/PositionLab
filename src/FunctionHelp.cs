@@ -19,7 +19,8 @@ static class FunctionHelp {
         new FunctionDoc("AVG","AVG(x, n)","最近 n 个交易日 x 的算术平均，n 取 1–252；窗口内任一值为空则为空。","AVG(CLOSE, 20)"),
         new FunctionDoc("COUNT","COUNT(条件, n)","最近 n 个交易日中条件成立（> 0.5）的天数，n 取 1–252。","COUNT(CLOSE > MA60, 5) >= 3"),
         new FunctionDoc("LAG","LAG(x, n)","n 个交易日前的 x，n 取 0–252；越界或缺失时为空。字段也可直接写历史下标，如 CLOSE[1]。","LAG(CLOSE, 5)"),
-        new FunctionDoc("COST","COST 或 COST()","当前持仓的每股平均成本，含买入费用与滑点；空仓时为空值。只用于当前持仓，不能放进 LAG／SUM／AVG／COUNT／CROSS，也不支持历史下标。","CLOSE < COST * 0.9")
+        new FunctionDoc("COST","COST 或 COST()","当前持仓的每股平均成本，含买入费用与滑点；空仓时为空值。只用于当前持仓，不能放进 LAG／SUM／AVG／COUNT／CROSS，也不支持历史下标。","CLOSE < COST * 0.9"),
+        new FunctionDoc("PEAK","PEAK 或 PEAK()","当前持仓期间的最高价（最高 High），从建仓日起算；空仓时为空值。用于移动止损，不能放进 LAG／SUM／AVG／COUNT／CROSS，也不支持历史下标。","CLOSE < PEAK * 0.9")
     };
     internal static string FieldList { get { return string.Join("、",Series.Fields); } }
 }

@@ -30,6 +30,7 @@ sealed class ScriptContext {
     internal readonly Dictionary<string,double> Bar = new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
     internal readonly List<KeyValuePair<string,double>> Orders = new List<KeyValuePair<string,double>>();
     internal Func<Series,int,double> Cost;
+    internal Func<Series,int,double> Peak;
     internal Func<string,Func<Series,int,double>> Resolve {
         get {
             return name => {
@@ -96,7 +97,7 @@ static class Script {
                 string condition = line.Substring(2).Trim();
                 if (!condition.ToUpperInvariant().EndsWith("THEN")) throw new FormatException("IF 语句须以 THEN 结尾：" + line);
                 condition = condition.Substring(0, condition.Length - 4).Trim();
-                frames.Push(new Frame { Kind = "if", Condition = Rule.Expression(condition, context.Resolve, context.IsDynamic, context.Cost) });
+                frames.Push(new Frame { Kind = "if", Condition = Rule.Expression(condition, context.Resolve, context.IsDynamic, context.Cost, context.Peak) });
                 continue;
             }
             if (upper == "ELSE") {
@@ -119,7 +120,7 @@ static class Script {
             }
             if (upper.StartsWith("BUY ") || upper.StartsWith("SELL ")) {
                 string side = upper.StartsWith("BUY ") ? "买入" : "卖出";
-                var amount = Rule.Expression(line.Substring(side == "买入" ? 4 : 5).Trim(), context.Resolve, context.IsDynamic, context.Cost);
+                var amount = Rule.Expression(line.Substring(side == "买入" ? 4 : 5).Trim(), context.Resolve, context.IsDynamic, context.Cost, context.Peak);
                 var target = frames.Peek().Target;
                 target.Add((ctx, s, i) => {
                     double fraction = amount(s, i);
@@ -198,9 +199,9 @@ static class Script {
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (!match.Success) throw new FormatException("FOR 语句格式为 FOR i = 起始 TO 结束 [STEP 步长]。" + text);
         var frame = new Frame { Kind = "for", Variable = match.Groups[1].Value };
-        frame.From = Rule.Expression(match.Groups[2].Value, context.Resolve, context.IsDynamic, context.Cost);
-        frame.To = Rule.Expression(match.Groups[3].Value, context.Resolve, context.IsDynamic, context.Cost);
-        if (match.Groups[4].Success) frame.Step = Rule.Expression(match.Groups[4].Value, context.Resolve, context.IsDynamic, context.Cost);
+        frame.From = Rule.Expression(match.Groups[2].Value, context.Resolve, context.IsDynamic, context.Cost, context.Peak);
+        frame.To = Rule.Expression(match.Groups[3].Value, context.Resolve, context.IsDynamic, context.Cost, context.Peak);
+        if (match.Groups[4].Success) frame.Step = Rule.Expression(match.Groups[4].Value, context.Resolve, context.IsDynamic, context.Cost, context.Peak);
         return frame;
     }
     static void Assign(string text, List<Action<ScriptContext,Series,int>> target, ScriptContext context, bool persistent) {
@@ -208,7 +209,7 @@ static class Script {
         if (split <= 0) throw new FormatException("赋值语句格式为 LET/SET 名称 = 表达式：" + text);
         string name = text.Substring(0, split).Trim();
         string expression = text.Substring(split + 1).Trim();
-        var value = Rule.Expression(expression, context.Resolve, context.IsDynamic, context.Cost);
+        var value = Rule.Expression(expression, context.Resolve, context.IsDynamic, context.Cost, context.Peak);
         if (persistent) {
             if (!context.Persistent.ContainsKey(name)) context.Persistent[name] = 0;
             target.Add((ctx, s, i) => { ctx.Persistent[name] = value(s, i); });
@@ -299,19 +300,22 @@ sealed class ScriptPortfolio {
         var result = new PortfolioBacktest { Initial = initial, Requested = symbols.Length, Used = symbols.Length };
         var units = symbols.ToDictionary(s => s, s => 0.0);
         var basis = symbols.ToDictionary(s => s, s => 0.0);
+        var peak = symbols.ToDictionary(s => s, s => double.NaN);
         var contexts = symbols.ToDictionary(s => s, s => new ScriptContext {
-            Cost = (series, i) => units[s] > 0 ? basis[s] / units[s] : double.NaN
+            Cost = (series, i) => units[s] > 0 ? basis[s] / units[s] : double.NaN,
+            Peak = (series, i) => units[s] > 0 ? peak[s] : double.NaN
         });
         var programs = symbols.ToDictionary(s => s, s => Script.Parse(source, contexts[s]));
         var bars = symbols.ToDictionary(s => s, s => market[s].Bars);
         var indices = new Dictionary<string,int>();
         var lastClose = new Dictionary<string,double>();
+        var lastHigh = new Dictionary<string,double>();
         var pending = new Dictionary<string,List<KeyValuePair<string,double>>>();
         foreach (string symbol in symbols) {
             int start = Array.FindIndex(bars[symbol], b => b.Date >= from);
             indices[symbol] = start < 0 ? -1 : start;
             units[symbol] = 0; basis[symbol] = 0; pending[symbol] = new List<KeyValuePair<string,double>>();
-            if (start >= 0) lastClose[symbol] = bars[symbol][start].Close;
+            if (start >= 0) { lastClose[symbol] = bars[symbol][start].Close; lastHigh[symbol] = bars[symbol][start].High; }
         }
         var days = symbols.SelectMany(s => bars[s].Where(b => b.Date >= from && b.Date <= to).Select(b => b.Date)).Distinct().OrderBy(d => d).ToArray();
         if (days.Length < 2) throw new FormatException("区间至少需要两个交易日。");
@@ -366,11 +370,12 @@ sealed class ScriptPortfolio {
                         double share = basis[symbol] * (quantity / units[symbol]);
                         cash += net; units[symbol] -= quantity; basis[symbol] -= share;
                         result.Trades.Add(new Fill { Symbol = symbol, Date = bar.Date, Signal = bars[symbol][index - 1].Date, Side = "卖出", Price = price, Quantity = quantity, Fee = charge, Pnl = net - share });
-                        if (units[symbol] <= 1e-9) { units[symbol] = 0; basis[symbol] = 0; }
+                        if (units[symbol] <= 1e-9) { units[symbol] = 0; basis[symbol] = 0; peak[symbol] = double.NaN; }
                     }
                 }
                 pending[symbol].Clear();
                 lastClose[symbol] = bar.Close;
+                lastHigh[symbol] = bar.High;
             }
             if (rebalanceTargets.Count > 0) {
                 var due = new List<string>();
@@ -393,7 +398,7 @@ sealed class ScriptPortfolio {
                     cash += net; units[symbol] -= quantity; basis[symbol] -= share;
                     result.Trades.Add(new Fill { Symbol = symbol, Date = bar.Date, Signal = SignalDate(bars[symbol], indices[symbol]), Side = "卖出",
                         Price = price, Quantity = quantity, Fee = charge, Pnl = net - share, Tag = "rebalance" });
-                    if (units[symbol] <= 1e-9) { units[symbol] = 0; basis[symbol] = 0; }
+                    if (units[symbol] <= 1e-9) { units[symbol] = 0; basis[symbol] = 0; peak[symbol] = double.NaN; }
                     if (++used >= guard) break;
                 }
                 foreach (string symbol in due) {
@@ -417,6 +422,14 @@ sealed class ScriptPortfolio {
                     if (++used >= guard) break;
                 }
                 rebalanceTargets.Clear();
+            }
+            foreach (string symbol in symbols) {
+                if (units[symbol] > 0) {
+                    double high;
+                    peak[symbol] = double.IsNaN(peak[symbol])
+                        ? (lastHigh.TryGetValue(symbol, out high) ? high : double.NaN)
+                        : (lastHigh.TryGetValue(symbol, out high) ? Math.Max(peak[symbol], high) : peak[symbol]);
+                } else peak[symbol] = double.NaN;
             }
             double equity = cash;
             double benchmark = 0;
@@ -476,7 +489,8 @@ sealed class ScriptBacktest {
         int end = Array.FindLastIndex(series.Bars, b => b.Date <= to);
         if (start < 0 || end - start < 1) throw new FormatException("区间至少需要两个交易日。");
         var cost = new double[] { double.NaN };
-        var context = new ScriptContext { Cost = (s, i) => cost[0] };
+        var peak = new double[] { double.NaN };
+        var context = new ScriptContext { Cost = (s, i) => cost[0], Peak = (s, i) => peak[0] };
         var program = Script.Parse(source, context);
         var result = new Backtest { Initial = initial, Dates = new DateTime[end - start + 1], Equity = new double[end - start + 1],
             Benchmark = new double[end - start + 1], Invested = new double[end - start + 1] };
@@ -519,6 +533,7 @@ sealed class ScriptBacktest {
             result.Benchmark[j] = initial * bar.Close / series.Bars[start].Close;
             if (units > 0) result.Exposure++;
             cost[0] = units > 0 ? basis / units : double.NaN;
+            peak[0] = units > 0 ? (double.IsNaN(peak[0]) ? bar.High : Math.Max(peak[0], bar.High)) : double.NaN;
             if (i == end) break;
             context.ResetBar();
             foreach (var statement in program.Run) statement(context, series, i);

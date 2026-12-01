@@ -14,7 +14,7 @@ sealed class Rule {
     internal string Name, Buy, Sell;
     internal const string DefaultBuy = "CLOSE > MA20 AND CLOSE[1] <= MA20[1]";
     internal const string DefaultSell = "CLOSE < MA20 AND CLOSE[1] >= MA20[1]";
-    internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG","COST"};
+    internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG","COST","PEAK"};
     internal static Rule Load(string path) {
         if (new FileInfo(path).Length > 16384) throw new FormatException("策略文件最多 16 KB。");
         var values = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -38,7 +38,7 @@ sealed class Rule {
             string token=tokens[i];
             if(Series.Fields.Contains(token) && !fields.Contains(token)) fields.Add(token);
             if(Functions.Contains(token) && i+1<tokens.Length && tokens[i+1]=="(" && !functions.Contains(token)) functions.Add(token);
-            if(token=="COST" && !functions.Contains(token)) functions.Add(token);
+            if((token=="COST"||token=="PEAK") && !functions.Contains(token)) functions.Add(token);
             if(i>0 && tokens[i]=="[" && i+2<tokens.Length) {
                 int lag;
                 if(int.TryParse(tokens[i+1],out lag) && lag>info.MaxLag) info.MaxLag=lag;
@@ -51,13 +51,17 @@ sealed class Rule {
         return Regex.Matches(input.ToUpperInvariant(),@"[A-Z_][A-Z0-9_]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)|>=|<=|!=|==|\S")
             .Cast<Match>().Select(m=>m.Value).ToArray();
     }
-    internal static Func<Series,int,bool?> Compile(string input) { return Compile(input,null); }
-    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost) { return new Parser(input,null,null,cost).Parse(); }
+    internal static Func<Series,int,bool?> Compile(string input) { return Compile(input,null,null); }
+    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost) { return Compile(input,cost,null); }
+    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost,Func<Series,int,double> peak) { return new Parser(input,null,null,cost,peak).Parse(); }
     internal static Func<Series,int,double> Expression(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName) {
-        return Expression(input,resolve,dynamicName,null);
+        return Expression(input,resolve,dynamicName,null,null);
     }
     internal static Func<Series,int,double> Expression(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName,Func<Series,int,double> cost) {
-        return new Parser(input,resolve,dynamicName,cost).Numeric();
+        return Expression(input,resolve,dynamicName,cost,null);
+    }
+    internal static Func<Series,int,double> Expression(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName,Func<Series,int,double> cost,Func<Series,int,double> peak) {
+        return new Parser(input,resolve,dynamicName,cost,peak).Numeric();
     }
     sealed class Parser {
         static readonly string[] Comparators={">","<",">=","<=","=","==","!="};
@@ -67,9 +71,10 @@ sealed class Rule {
         readonly Func<string,Func<Series,int,double>> resolve;
         readonly Func<string,bool> dynamicName;
         readonly Func<Series,int,double> cost;
+        readonly Func<Series,int,double> peak;
         int lookback;
-        internal Parser(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName,Func<Series,int,double> cost) {
-            this.resolve=resolve; this.dynamicName=dynamicName; this.cost=cost;
+        internal Parser(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName,Func<Series,int,double> cost,Func<Series,int,double> peak) {
+            this.resolve=resolve; this.dynamicName=dynamicName; this.cost=cost; this.peak=peak;
             if (string.IsNullOrWhiteSpace(input) || input.Length > 1200) throw new FormatException("公式长度须为 1–1200 字符。");
             tokens=Tokenizer(input);
             if (tokens.Length > 400) throw new FormatException("公式最多 400 个记号。");
@@ -177,10 +182,11 @@ sealed class Rule {
             }
             string token=Peek;
             if(token.Length==0) throw new FormatException("缺少指标或数值。");
-            if(token=="COST" && !(cursor+1<tokens.Length&&tokens[cursor+1]=="(")) {
+            if((token=="COST"||token=="PEAK") && !(cursor+1<tokens.Length&&tokens[cursor+1]=="(")) {
+                string stateName=token;
                 cursor++;
-                if(Peek=="[") throw new FormatException("COST 不支持历史下标。");
-                return CostField();
+                if(Peek=="[") throw new FormatException(stateName + " 不支持历史下标。");
+                return stateName=="COST" ? CostField() : PeakField();
             }
             if(resolve!=null) {
                 var shadow=resolve(token);
@@ -243,6 +249,7 @@ sealed class Rule {
                 case "COUNT": Arity(name,args,2); return Window(args[0],args[1],false,true);
                 case "LAG": Arity(name,args,2); return Shift(args[0],args[1]);
                 case "COST": Arity(name,args,0); return CostField();
+                case "PEAK": Arity(name,args,0); return PeakField();
             }
             throw new FormatException("拒绝未知字段或函数：" + name + "。LEAD、未来引用、外部代码等均不可用。");
         }
@@ -259,6 +266,10 @@ sealed class Rule {
         Func<Series,int,double> CostField() {
             if(lookback>0) throw new FormatException("COST 不能用在 LAG／SUM／AVG／COUNT／CROSS 内部。");
             return (s,i)=>cost==null ? double.NaN : cost(s,i);
+        }
+        Func<Series,int,double> PeakField() {
+            if(lookback>0) throw new FormatException("PEAK 不能用在 LAG／SUM／AVG／COUNT／CROSS 内部。");
+            return (s,i)=>peak==null ? double.NaN : peak(s,i);
         }
         static Func<Series,int,double> Crossing(Func<Series,int,double> a,Func<Series,int,double> b,bool up) {
             return (s,i)=>{
@@ -314,9 +325,10 @@ sealed class Backtest {
         int start=Array.FindIndex(s.Bars,b=>b.Date>=from);
         int end=Array.FindLastIndex(s.Bars,b=>b.Date<=to);
         if(start<0 || end-start<1) throw new FormatException("区间至少需要两个交易日。");
-        double cash=initial, units=0, basis=0;
+        double cash=initial, units=0, basis=0, peak=double.NaN;
         Func<Series,int,double> costAt=(series,index)=>units>0 ? basis/units : double.NaN;
-        var buy=Rule.Compile(rule.Buy,costAt); var sell=Rule.Compile(rule.Sell,costAt);
+        Func<Series,int,double> peakAt=(series,index)=>units>0 ? peak : double.NaN;
+        var buy=Rule.Compile(rule.Buy,costAt,peakAt); var sell=Rule.Compile(rule.Sell,costAt,peakAt);
         var result=new Backtest { Start=start,End=end,Initial=initial,Dates=new DateTime[end-start+1],Equity=new double[end-start+1],Benchmark=new double[end-start+1],Invested=new double[end-start+1] };
         int pending=0;
         for(int i=start;i<=end;i++) {
@@ -339,6 +351,7 @@ sealed class Backtest {
             result.Dates[j]=b.Date; result.Equity[j]=cash+units*b.Close; result.Invested[j]=units*b.Close;
             result.Benchmark[j]=initial*b.Close/s.Bars[start].Close;
             if(units>0) result.Exposure++;
+            peak=units>0 ? (double.IsNaN(peak) ? b.High : Math.Max(peak,b.High)) : double.NaN;
             pending=0;
             if(i==end) continue;
             bool? enter=buy(s,i), exit=sell(s,i);
