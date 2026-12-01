@@ -361,7 +361,6 @@ sealed class Backtest {
                 if(enter.Value) pending=1;
             } else {
                 if(!exit.HasValue) { result.Skipped++; continue; }
-                if(enter.HasValue&&enter.Value&&exit.Value) { result.Conflicts++; continue; }
                 if(exit.Value) pending=-1;
             }
         }
