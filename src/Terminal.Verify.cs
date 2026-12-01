@@ -84,6 +84,10 @@ partial class Terminal {
         await click("对比策略");
         if(!status.Text.Contains("策略对比")) throw new Exception("Strategy comparison did not run: "+status.Text);
         capture("compare.png");
+        var helpDialog=BuildFunctionHelpDialog();
+        var helpGrid=Children(helpDialog).OfType<DataGridView>().FirstOrDefault(g=>g.Columns.Count==4&&string.Equals(Convert.ToString(g.Columns[0].HeaderText),"函数",StringComparison.Ordinal));
+        if(helpGrid==null||helpGrid.Rows.Count<FunctionHelp.Docs.Length) throw new Exception("Function help dialog did not render: "+(helpGrid==null?"missing table":"rows="+helpGrid.Rows.Count));
+        helpDialog.Dispose();
         await click("持仓透视"); await click("加载演示持仓"); await click("分析组合");
         if(!status.Text.Contains("共 3 笔")) throw new Exception("Portfolio page did not render: "+status.Text);
         capture("positions.png");

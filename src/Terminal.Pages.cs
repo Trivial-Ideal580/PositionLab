@@ -431,6 +431,7 @@ partial class Terminal {
             Rule r=current(); await Work(()=>{Rule.Compile(r.Buy); Rule.Compile(r.Sell); return r;},
                 x=>SetStatus("审计通过。规则只引用当前收盘已知指标或历史指标。请独立核验输入数据的时点和复权口径。"));
         },false,147));
+        actions.Controls.Add(ButtonOf("函数说明",ShowFunctionHelp,false,103));
         actions.Controls.Add(ButtonOf("运行回测",async ()=>{
             Rule rule=current(); DateTime a=from.Value.Date,b=to.Value.Date;
             string cap=initBox.Text,f=feeBox.Text,sl=slipBox.Text;
@@ -625,6 +626,38 @@ partial class Terminal {
         if(book!=null) SetStatus("财报 "+book.File+"  ·  可见截至 "+Data.Day(asOfDate)+"  ·  "+
             (visible<0?"此时还没有可用报告期":("可见 "+Data.Day(book.Periods[visible])+"（估计披露日 "+Data.Day(book.Available[visible])+"）"))+
             "  ·  披露日为法定期限估计");
+    }
+
+    void ShowFunctionHelp() {
+        using(var dialog=BuildFunctionHelpDialog()) dialog.ShowDialog(this);
+    }
+
+    internal Form BuildFunctionHelpDialog() {
+        var dialog=new Form{Text="内置函数说明",StartPosition=FormStartPosition.CenterParent,
+            ClientSize=new Size(1000,690),MinimumSize=new Size(820,520),FormBorderStyle=FormBorderStyle.Sizable,
+            MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,BackColor=Theme.Background,ForeColor=Theme.Text,Font=Theme.Body};
+        dialog.Padding=new Padding(16);
+        var layout=Rows(dialog,120,-100,46);
+        var intro=Input("",500,true);
+        intro.ReadOnly=true; intro.Dock=DockStyle.Fill; intro.BorderStyle=BorderStyle.None;
+        intro.BackColor=Theme.Background; intro.ScrollBars=ScrollBars.None; intro.WordWrap=true;
+        intro.Text="规则表达式不区分大小写；支持 + - * /、括号、比较符、AND OR NOT；字段可带历史下标，如 CLOSE[1]，最多回看 252 日。\r\n"+
+            "常用字段：CLOSE、VOLUME、MA5/MA20/MA60、EMA12/EMA26、RSI14、MACD、BOLLUP/MID/DOWN、MOM20、RET1、VOL20；完整字段见「数据与声明」。\r\n"+
+            "例：BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3";
+        layout.Controls.Add(intro,0,0);
+        var grid=Grid("函数","写法","含义","示例");
+        MinWidths(grid,130,150,390,280);
+        grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+        grid.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells;
+        foreach(var doc in FunctionHelp.Docs) grid.Rows.Add(doc.Name,doc.Signature,doc.Meaning,doc.Example);
+        layout.Controls.Add(grid,0,1);
+        var actions=Flow();
+        var close=ButtonOf("关闭",()=>dialog.Close(),true,90);
+        actions.Controls.Add(close);
+        layout.Controls.Add(actions,0,2);
+        dialog.AcceptButton=close; dialog.CancelButton=close;
+        dialog.ActiveControl=close;
+        return dialog;
     }
 
     void Positions() {
