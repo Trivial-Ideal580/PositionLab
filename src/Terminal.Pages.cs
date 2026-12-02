@@ -799,8 +799,8 @@ partial class Terminal {
         var p=Rows(body,43,-100);
         var actions=Flow(); p.Controls.Add(actions,0,0);
         actions.Controls.Add(ButtonOf("恢复演示行情",async ()=>await Work(Demo.Create,d=>{
-            market=d.Market; demoContext=d.Context; demoMode=true; marketName="合成演示行情"; contextPath=null; backFrom=backTo=null;
-            SetSymbols("DEMO-A"); ShowPage(0); SetStatus("已恢复合成演示行情。");
+            market=d.Market; foreach(var index in IndexData.Load()) market[index.Key]=index.Value; demoContext=d.Context; demoMode=true; marketName="合成演示行情 + 内置指数"; contextPath=null; backFrom=backTo=null;
+            SetSymbols("DEMO-A"); ShowPage(0); SetStatus("已恢复合成演示行情与内置指数。");
         }),false,130));
         actions.Controls.Add(ButtonOf("保存示例文件",()=>{
             using(var d=new FolderBrowserDialog{Description="选择示例文件的父文件夹"}) {

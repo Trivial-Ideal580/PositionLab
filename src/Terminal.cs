@@ -15,9 +15,9 @@ sealed partial class Terminal : Form {
         status=LabelOf("",Theme.Small,Theme.Muted), source=LabelOf("",Theme.Small,Theme.Accent);
     readonly Button symbol;
     string selectedSymbol;
-    readonly Button[] nav=new Button[6];
-    readonly string[] names={"因子工作台","相关性与概率","策略审计与回测","持仓透视","财报基本面","数据与声明"};
-    readonly string[] captions={"技术指标、历史分位与综合因子评分","基本面、情绪与价格因子的时序验证与滚动评估","策略导入、未来引用审计、样本区间与成交复核","持仓估值、集中度、周期与组合风险","财报科目、单季与 TTM、披露期限与可见性","导入格式、示例文件、回测假设与安全说明"};
+    readonly Button[] nav=new Button[7];
+    readonly string[] names={"因子工作台","相关性与概率","策略审计与回测","持仓透视","财报基本面","标的联动","数据与声明"};
+    readonly string[] captions={"技术指标、历史分位与综合因子评分","基本面、情绪与价格因子的时序验证与滚动评估","策略导入、未来引用审计、样本区间与成交复核","持仓估值、集中度、周期与组合风险","财报科目、单季与 TTM、披露期限与可见性","多标的收益相关性、条件概率与领先滞后","导入格式、示例文件、回测假设与安全说明"};
     Dictionary<string,Series> market;
     Dictionary<DateTime,Context> demoContext;
     List<Holding> loaded;
@@ -54,6 +54,8 @@ sealed partial class Terminal : Form {
         if(settings.Maximized) WindowState=FormWindowState.Maximized;
         FormClosing+=(o,e)=>SaveSettings();
         var demo=Demo.Create(); market=demo.Market; demoContext=demo.Context;
+        foreach(var index in IndexData.Load()) market[index.Key]=index.Value;
+        marketName="合成演示行情 + 内置指数";
         var root=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=1, Margin=Padding.Empty};
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,202)); root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Controls.Add(root);
@@ -73,7 +75,7 @@ sealed partial class Terminal : Form {
         symbol.AutoEllipsis=true; top.Width=298; top.Controls.Add(symbol);
         head.Controls.Add(top); head.Controls.Add(title); head.Controls.Add(sub);
         SetSymbols("DEMO-A"); ShowPage(0);
-        SetStatus("已加载合成演示行情。导入自己的 CSV 可开始正式研究。");
+        SetStatus("已加载合成演示行情与 "+IndexData.All.Length+" 个内置指数。导入自己的 CSV 可开始正式研究。");
     }
 
     void BuildSidebar() {
@@ -100,8 +102,8 @@ sealed partial class Terminal : Form {
 
     void SetSymbols(string prefer) {
         selectedSymbol=market.ContainsKey(prefer)?prefer:market.Keys.OrderBy(x=>x).First();
-        symbol.Text=selectedSymbol+"  ▾";
-        symbol.AccessibleName="选择标的，当前 "+selectedSymbol;
+        symbol.Text=(IndexData.Find(selectedSymbol)!=null?IndexData.Name(selectedSymbol):selectedSymbol)+"  ▾";
+        symbol.AccessibleName="选择标的，当前 "+IndexData.Label(selectedSymbol);
     }
 
     void ChooseSymbol() {
@@ -124,7 +126,7 @@ sealed partial class Terminal : Form {
             Action filter=()=>{
                 string term=search.Text.Trim();
                 list.BeginUpdate(); list.Items.Clear();
-                list.Items.AddRange(sorted.Where(x=>x.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).Take(500).Cast<object>().ToArray());
+                list.Items.AddRange(sorted.Where(x=>x.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0||IndexData.Name(x).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).Take(500).Cast<object>().ToArray());
                 list.SelectedItem=selectedSymbol; if(list.SelectedIndex<0&&list.Items.Count>0) list.SelectedIndex=0;
                 list.EndUpdate();
             };
@@ -133,7 +135,7 @@ sealed partial class Terminal : Form {
             filter();
             if(picker.ShowDialog(this)==DialogResult.OK&&(string)list.SelectedItem!=selectedSymbol) {
                 SetSymbols((string)list.SelectedItem); backFrom=backTo=null; fundamentals=null; ShowPage(page);
-                SetStatus("当前标的 "+selectedSymbol);
+                SetStatus("当前标的 "+IndexData.Label(selectedSymbol));
             }
         }
     }
@@ -150,6 +152,7 @@ sealed partial class Terminal : Form {
                 case 2: Strategy(); break;
                 case 3: Positions(); break;
                 case 4: Fundamentals(); break;
+                case 5: CorrelationPage(); break;
                 default: Help(); break;
             }
         } finally { body.ResumeLayout(true); }

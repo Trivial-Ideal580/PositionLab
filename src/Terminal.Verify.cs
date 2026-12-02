@@ -24,7 +24,8 @@ partial class Terminal {
 
     async Task ExerciseUi(string folder) {
         Func<string,Task> click=async label=>{
-            var button=Children(this).OfType<Button>().First(b=>b.Text==label);
+            var button=Children(this).OfType<Button>().FirstOrDefault(b=>b.Text==label);
+            if(button==null) throw new Exception("UI button not found: "+label);
             button.PerformClick();
             var watch=System.Diagnostics.Stopwatch.StartNew();
             while(busy&&watch.ElapsedMilliseconds<15000) await Task.Delay(12);
@@ -100,6 +101,16 @@ partial class Terminal {
         await click("接入概率模型");
         if(!status.Text.Contains("财报模型")) throw new Exception("Statement model did not run: "+status.Text);
         capture("fundamentals.png");
+        await click("标的联动"); await click("计算相关性");
+        var corrMatrix=Children(this).OfType<DataGridView>().FirstOrDefault(g=>string.Equals(Convert.ToString(g.Columns[0].HeaderText),"标的",StringComparison.Ordinal)&&g.Columns.Count>2);
+        if(corrMatrix==null||corrMatrix.Rows.Count<3) throw new Exception("Correlation matrix did not render: "+(corrMatrix==null?"missing":"rows="+corrMatrix.Rows.Count));
+        capture("correlation.png");
+        await click("联动明细");
+        var corrDetail=Children(this).OfType<DataGridView>().FirstOrDefault(g=>g.Columns.Count==11&&string.Equals(Convert.ToString(g.Columns[0].HeaderText),"标的",StringComparison.Ordinal));
+        if(corrDetail==null||corrDetail.Rows.Count<2) throw new Exception("Correlation detail did not render.");
+        await click("滚动相关");
+        if(Children(this).OfType<Plot>().SingleOrDefault(p=>p.Visible)==null) throw new Exception("Correlation rolling chart did not render.");
+        capture("correlation-rolling.png");
         await click("数据与声明"); capture("help.png");
         Size=MinimumSize;
         await click("因子工作台"); capture("minimum.png");

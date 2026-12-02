@@ -38,7 +38,14 @@ using System.Reflection;
 [System.IO.File]::WriteAllText($info, $body, (New-Object System.Text.UTF8Encoding($true)))
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.cs' | ForEach-Object FullName)
 $sources += $info
-& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:Microsoft.VisualBasic.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Xml.dll /reference:System.Xml.Linq.dll ('/out:' + (Join-Path $root $OutputName)) $sources
+$resourceArgs = @()
+$indexDir = Join-Path $root 'data\indices'
+if (Test-Path -LiteralPath $indexDir) {
+    foreach ($file in Get-ChildItem -LiteralPath $indexDir -Filter '*.csv.gz') {
+        $resourceArgs += ('/resource:' + $file.FullName + ',PositionLab.Indices.' + $file.Name)
+    }
+}
+& $compiler /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:Microsoft.VisualBasic.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Xml.dll /reference:System.Xml.Linq.dll ('/out:' + (Join-Path $root $OutputName)) $sources $resourceArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 $target = Join-Path $root $OutputName
 if ($Pfx) {

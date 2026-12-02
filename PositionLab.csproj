@@ -19,6 +19,9 @@
 
   <ItemGroup>
     <Compile Include="src\*.cs" />
+    <EmbeddedResource Include="data\indices\*.csv.gz">
+      <LogicalName>PositionLab.Indices.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

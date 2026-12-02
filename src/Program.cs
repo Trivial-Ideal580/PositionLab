@@ -12,7 +12,7 @@ static class Program {
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
     internal const string Help=@"导入文件
-行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。格式按文件内容判定（ZIP 头→XLSX，OLE 头→XLS，其余按文本），不只看扩展名：同花顺把 GBK 制表符文本直接存成 .xlsx 也能读。程序会探测编码（UTF-8／GBK）、分隔符与换行（LF、CRLF、仅 CR），并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／时间／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／总手／volume；日期后的「,二」星期后缀会被忽略。也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 123456.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零；「总手」按手乘以 100 换算为股。同一标的日期重复时保留最后一条并计数；再次导入同一标的按日期合并，新增日期追加、重叠日期用新文件更新，旧历史和其他标的不丢。程序不会自动补停牌、缺失交易日和公司行动。
+行情支持 CSV、TXT、XLSX 与 XLS（Excel 97-2003）。格式按文件内容判定（ZIP 头→XLSX，OLE 头→XLS，其余按文本），不只看扩展名：同花顺把 GBK 制表符文本直接存成 .xlsx 也能读。程序会探测编码（UTF-8／GBK）、分隔符与换行（LF、CRLF、仅 CR），并按列名别名识别同花顺、Wind、通达信等导出表头：日期可写 日期／交易日期／时间／date／trade_dt，收盘可写 收盘／收盘价／close，成交量可写 成交量／总手／volume；日期后的「,二」星期后缀会被忽略。也接受标题行在表头之前、千分位数字与「万／亿」后缀。没有标的列时用文件名作为代码（如 123456.csv）。日期统一归一为 YYYY-MM-DD，价格必须为正，成交量可为零；「总手」按手乘以 100 换算为股。同一标的日期重复时保留最后一条并计数；再次导入同一标的按日期合并，新增日期追加、重叠日期用新文件更新，旧历史和其他标的不丢。程序不会自动补停牌、缺失交易日和公司行动。启动时内置上证指数、深证成指、沪深300、中证A500、创业板指、科创50、中证500、中证1000、上证50、北证50 共 10 个指数（代码 IDX000001、IDX399001、IDX000300、IDX000510、IDX399006、IDX000688、IDX000905、IDX000852、IDX000016、IDX899050），可直接作为标的回测，也可在「标的联动」里做多标的相关性分析。
 
 财报支持同花顺／Wind 导出的 XLS、XLSX 与 CSV，也可直接导入下载的定期报告 PDF（文字版）。表格要求单公司多期、科目在行、报告期在列，数值为年初至今累计；一列一个报告期，列顺序不限（程序按日期升序重排）。PDF 会自动识别报告期、证券代码与金额单位，从合并利润表／现金流量表／资产负债表提取营业总收入、归母净利润、扣非净利润、经营现金流、基本每股收益、ROE、资产负债率、毛利率、净利率、每股净资产等，并同时提取上年同期对比列，三张合并报表的全部行项目（常见 100+ 条）也会保留为明细科目；扫描件或图片型 PDF 没有文本层，无法提取。一次可选择多份 PDF／表格合并为多期，单季与 TTM 需要连续四期。界面「财报基本面」或命令行 --statements 财报.xls 输出目录（也接受 .pdf、.xlsx、.csv）会生成 statement.csv、statement-summary.txt 与 statement-detail.csv。单季：一季报直接取累计值，二／三／四季报减去上一季累计；TTM 为最近四个单季之和；同比按同口径（单季对单季、TTM 对 TTM），基期不为正时留空。披露日按法定披露期限推算：一季报 4 月 30 日、半年报 8 月 31 日、三季报 10 月 31 日、年报次年 4 月 30 日；文件通常没有公告日期，界面与导出均标注「按法定期限估计」。可见截至日之前的 K 线或模型样本看不到更晚的报告期。财报页的「接入概率模型」用最近可见报告期的 TTM 每股收益与每股净资产推导 ROE、用收盘价÷TTM 每股收益推导 PE，情绪取 0，与概率模型共享同一 available_date 口径。财报页的「历史对比」逐科目给出最新期、上年同期、同比、上期、环比，并汇总营收／归母净利／经营现金流同比、毛利率／净利率／ROE／资产负债率变化和期末归母口径的杜邦拆解。表格科目很多时，未识别科目最多展示前 800 个，关键科目仍会继续识别，不会因超过科目上限整体失败。
 
@@ -26,7 +26,7 @@ static class Program {
 
 策略格式与执行
 UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、括号与比较符 >、<、>=、<=、=、==、!=，逻辑 AND、OR、NOT。字段可带历史下标，如 CLOSE[1] 表示上一交易日，最多回看 252 日，负下标会被拒绝。函数：ABS(x)、MIN(a,b)、MAX(a,b)、IF(条件,a,b)、CROSS(a,b) 上穿、CROSSDOWN(a,b) 下穿、SUM(x,n)、AVG(x,n)、COUNT(条件,n)、LAG(x,n)、HHV(x,n)、COST／COST()、PEAK／PEAK()；窗口取 1–252，LAG 偏移取 0–252。HHV 为最近 n 日 x 的最高值，HHV(HIGH,n) 即 n 日最高价，可写历史下标 HHV(...)[k]。COST 为当前持仓的每股平均成本（含买入费用与滑点）；PEAK 持仓时为本段最高价（最高 High），空仓时为上一段已平仓持仓的最高价（从未持仓为空）。COST 空仓为空值；PEAK 空仓为上一段已平仓持仓的最高价。两者都支持历史下标 COST[n]／PEAK[n]（0–252），也可放进 LAG／SUM／AVG／COUNT／CROSS。界面「函数说明」列出每个函数的写法、含义与示例。例 BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3。持仓时卖出优先，买入信号不会阻塞止损；规则在收盘触发、次日开盘成交，止损比例不代表最大回撤上限。指标缺失处返回空值并跳过该日，不做填充；未识别字段、负向回看与未知函数在解析期即被拒绝。
-回测从指定区间首日收盘开始判定信号，下一交易日开盘成交；持仓时卖出优先，空仓时买入优先，所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 ON SYMBOL 代码 … END 为不同标的写不同规则，并用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。INIT maxorders=N 设定整轮回测的成交上限（默认 100000），触顶后不再静默停手：结果带截断标记，界面、命令行与审计报告都会告警并把结论判为失败。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。
+回测从指定区间首日收盘开始判定信号，下一交易日开盘成交；持仓时卖出优先，空仓时买入优先，所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 ON SYMBOL 代码 … END 为不同标的写不同规则，并用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。INIT maxorders=N 设定整轮回测的成交上限（默认 100000），触顶后不再静默停手：结果带截断标记，界面、命令行与审计报告都会告警并把结论判为失败。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。「标的联动」按两两共同交易日计算日收益相关系数、同向概率、条件概率、β/R² 与 -5~5 日领先滞后，并可看 60 日滚动相关。
 策略对比会在同一区间、同一费用参数下批量回测多条规则，列出收益、年化、最大回撤、夏普、成交、胜率与持仓占比，并叠加净值曲线。策略库默认四条预设，可导入规则或加入当前编辑中的规则；点「对比策略」时还会自动并入买入／卖出框里正在编辑的规则。
 
 概率与相关性
@@ -666,6 +666,27 @@ def signal(df):
         var mergedMarket=MarketImport.Merge(mergeExisting,mergeIncoming,mergeReport);
         Check(mergedMarket["MERGE-A"].Bars.Length==3&&Math.Abs(mergedMarket["MERGE-A"].Bars[1].Close-12)<1e-9&&mergedMarket.ContainsKey("MERGE-B"),"market merge keeps and updates");
         Check(mergeReport.AddedSymbols==1&&mergeReport.UpdatedSymbols==1&&mergeReport.AddedBars==3&&mergeReport.UpdatedBars==1,"market merge counts");
+        var indices=IndexData.Load();
+        Check(indices.Count==IndexData.All.Length,"built-in index count");
+        Check(indices.Values.All(x=>x.Bars.Length>1000&&x.Bars[0].Close>0),"built-in index history");
+        var indexRun=Backtest.Run(indices["IDX000300"],new DateTime(2024,1,1),indices["IDX000300"].Bars[indices["IDX000300"].Bars.Length-1].Date,1e5,.0008,.0005,new Rule{Buy=Rule.DefaultBuy,Sell=Rule.DefaultSell});
+        Check(indexRun.Dates.Length>100&&indexRun.Equity.All(x=>x>0),"built-in index backtest");
+        var corrDates=Enumerable.Range(0,12).Select(i=>new DateTime(2024,1,2).AddDays(i)).ToArray();
+        Func<string,double[],Series> CorrSeries=(symbol,closes)=>{
+            var bars=new List<Bar>(); for(int i=0;i<closes.Length;i++) bars.Add(new Bar{Date=corrDates[i],Open=closes[i],High=closes[i],Low=closes[i],Close=closes[i],Volume=100});
+            return new Series(symbol,bars);
+        };
+        var corrMarket=new Dictionary<string,Series>{{"A",CorrSeries("A",new[]{100.0,101,103.02,101.99,105.05,106.10,107.16,105.02,108.17,109.25,110.34,111.44})},
+            {"B",CorrSeries("B",new[]{100.0,101,103.02,101.99,105.05,106.10,107.16,105.02,108.17,109.25,110.34,111.44})},
+            {"C",CorrSeries("C",new[]{100.0,99,97.02,98.01,94.97,96.0,95.04,96.99,94.08,93.14,92.21,91.29})},
+            {"L1",CorrSeries("L1",new[]{100.0,101,103.02,101.99,105.05,106.10,107.16,105.02,108.17,109.25,110.34,111.44})},
+            {"L2",CorrSeries("L2",new[]{100.0,100,101,103.02,101.99,105.05,106.10,107.16,105.02,108.17,109.25,110.34})}};
+        var corrStudy=CorrelationStudy.Run(corrMarket,new[]{"A","B","C","L1","L2"},corrDates[0],corrDates[corrDates.Length-1],"A");
+        var ab=corrStudy.Pair("A","B"); var ac=corrStudy.Pair("A","C"); var lag=corrStudy.Pair("L1","L2");
+        Check(Math.Abs(ab.Correlation-1)<1e-9&&Math.Abs(ab.SameDirection-1)<1e-9&&Math.Abs(ab.UpGivenUp-1)<1e-9,"correlation identical");
+        Check(ac.Correlation<0&&ac.SameDirection<0.5,"correlation inverse");
+        Check(lag.LeadLag==1&&lag.LeadLagCorr>0.99,"correlation lead lag");
+        Check(corrStudy.Symbols.Length==5,"correlation symbols");
         var thsTextXls=Path.Combine(folder,"999999.xls");
         File.Copy(thsTextExcel,thsTextXls,true);
         var thsTextXlsReport=new ImportReport();
