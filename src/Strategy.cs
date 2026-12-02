@@ -12,23 +12,37 @@ sealed class RuleInfo {
 }
 sealed class Rule {
     internal string Name, Buy, Sell;
+    internal readonly List<ParameterSpec> Parameters = new List<ParameterSpec>();
     internal const string DefaultBuy = "CLOSE > MA20 AND CLOSE[1] <= MA20[1]";
     internal const string DefaultSell = "CLOSE < MA20 AND CLOSE[1] >= MA20[1]";
     internal static readonly string[] Functions={"ABS","MIN","MAX","IF","CROSS","CROSSDOWN","SUM","AVG","COUNT","LAG","COST","PEAK","HHV"};
     internal static Rule Load(string path) {
         if (new FileInfo(path).Length > 16384) throw new FormatException("策略文件最多 16 KB。");
         var values = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var parameters = new List<ParameterSpec>();
         foreach(var line in Data.Text(path).Split(new[]{"\r\n","\n","\r"},StringSplitOptions.None)) {
             if (string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith("#")) continue;
-            int p = line.IndexOf('=');
-            if (p <= 0) throw new FormatException("策略文件每行使用 NAME=、BUY= 或 SELL=。");
-            string key=line.Substring(0,p).Trim();
+            string trimmed = line.Trim();
+            if (trimmed.StartsWith("PARAM ", StringComparison.OrdinalIgnoreCase)) {
+                var spec = ParameterSpec.Parse(trimmed.Substring(6).Trim());
+                if (Series.Fields.Contains(spec.Name) || Functions.Contains(spec.Name) || spec.Name == "COST" || spec.Name == "PEAK")
+                    throw new FormatException("参数名不能与内置字段或函数重名：" + spec.Name);
+                if (parameters.Any(x => string.Equals(x.Name, spec.Name, StringComparison.OrdinalIgnoreCase)))
+                    throw new FormatException("参数重复：" + spec.Name);
+                parameters.Add(spec);
+                continue;
+            }
+            int p = trimmed.IndexOf('=');
+            if (p <= 0) throw new FormatException("策略文件每行使用 NAME=、BUY=、SELL= 或 PARAM 名称=数值。");
+            string key=trimmed.Substring(0,p).Trim();
             if (!new[]{"NAME","BUY","SELL"}.Contains(key.ToUpperInvariant()) || values.ContainsKey(key)) throw new FormatException("未知或重复策略键：" + key);
-            values.Add(key,line.Substring(p+1).Trim());
+            values.Add(key,trimmed.Substring(p+1).Trim());
         }
         if (!values.ContainsKey("BUY") || !values.ContainsKey("SELL")) throw new FormatException("策略须包含 BUY 和 SELL。");
         if (values.ContainsKey("NAME") && values["NAME"].Length > 80) throw new FormatException("策略名称最多 80 字符。");
-        return new Rule { Name=values.ContainsKey("NAME") ? values["NAME"] : Path.GetFileNameWithoutExtension(path), Buy=values["BUY"], Sell=values["SELL"] };
+        var rule = new Rule { Name=values.ContainsKey("NAME") ? values["NAME"] : Path.GetFileNameWithoutExtension(path), Buy=values["BUY"], Sell=values["SELL"] };
+        rule.Parameters.AddRange(parameters);
+        return rule;
     }
     internal static RuleInfo Inspect(string input) {
         var info=new RuleInfo();
@@ -51,9 +65,20 @@ sealed class Rule {
         return Regex.Matches(input.ToUpperInvariant(),@"[A-Z_][A-Z0-9_]*|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)|>=|<=|!=|==|\S")
             .Cast<Match>().Select(m=>m.Value).ToArray();
     }
-    internal static Func<Series,int,bool?> Compile(string input) { return Compile(input,null,null); }
-    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost) { return Compile(input,cost,null); }
-    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost,Func<Series,int,double> peak) { return new Parser(input,null,null,cost,peak).Parse(); }
+    internal static Func<Series,int,bool?> Compile(string input) { return Compile(input,null,null,null); }
+    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost) { return Compile(input,cost,null,null); }
+    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost,Func<Series,int,double> peak) { return Compile(input,cost,peak,null); }
+    internal static Func<Series,int,bool?> Compile(string input,Func<Series,int,double> cost,Func<Series,int,double> peak,IList<ParameterSpec> parameters) {
+        Func<string,Func<Series,int,double>> resolve=null;
+        if(parameters!=null&&parameters.Count>0) {
+            var map=parameters.ToDictionary(p=>p.Name,p=>p,StringComparer.OrdinalIgnoreCase);
+            resolve=name=>{
+                ParameterSpec spec;
+                return map.TryGetValue(name,out spec) ? (Func<Series,int,double>)((s,i)=>spec.Value) : null;
+            };
+        }
+        return new Parser(input,resolve,null,cost,peak).Parse();
+    }
     internal static Func<Series,int,double> Expression(string input,Func<string,Func<Series,int,double>> resolve,Func<string,bool> dynamicName) {
         return Expression(input,resolve,dynamicName,null,null);
     }
@@ -353,7 +378,7 @@ sealed class Backtest {
         for(int k=0;k<s.Bars.Length;k++) { costHistory[k]=double.NaN; peakHistory[k]=double.NaN; }
         Func<Series,int,double> costAt=(series,index)=>index>=0&&index<costHistory.Length ? costHistory[index] : double.NaN;
         Func<Series,int,double> peakAt=(series,index)=>index>=0&&index<peakHistory.Length ? peakHistory[index] : double.NaN;
-        var buy=Rule.Compile(rule.Buy,costAt,peakAt); var sell=Rule.Compile(rule.Sell,costAt,peakAt);
+        var buy=Rule.Compile(rule.Buy,costAt,peakAt,rule.Parameters); var sell=Rule.Compile(rule.Sell,costAt,peakAt,rule.Parameters);
         var result=new Backtest { Start=start,End=end,Initial=initial,Dates=new DateTime[end-start+1],Equity=new double[end-start+1],Benchmark=new double[end-start+1],Invested=new double[end-start+1] };
         int pending=0;
         for(int i=start;i<=end;i++) {

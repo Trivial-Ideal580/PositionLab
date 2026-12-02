@@ -111,6 +111,10 @@ partial class Terminal {
         await click("滚动相关");
         if(Children(this).OfType<Plot>().SingleOrDefault(p=>p.Visible)==null) throw new Exception("Correlation rolling chart did not render.");
         capture("correlation-rolling.png");
+        await click("参数调试");
+        var sweepTable=Children(this).OfType<DataGridView>().FirstOrDefault(g=>g.Columns.Count==5&&string.Equals(Convert.ToString(g.Columns[0].HeaderText),"参数",StringComparison.Ordinal));
+        if(sweepTable==null) throw new Exception("Parameter sweep page did not render.");
+        capture("sweep.png");
         await click("数据与声明"); capture("help.png");
         Size=MinimumSize;
         await click("因子工作台"); capture("minimum.png");

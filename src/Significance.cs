@@ -23,7 +23,7 @@ static class Significance {
         if (iterations > 2000) iterations = 2000;
         var plans = new List<Plan>();
         double slice = capital / symbols.Length;
-        var buy = Rule.Compile(rule.Buy); var sell = Rule.Compile(rule.Sell);
+        var buy = Rule.Compile(rule.Buy,null,null,rule.Parameters); var sell = Rule.Compile(rule.Sell,null,null,rule.Parameters);
         foreach (string symbol in symbols) {
             Series series;
             if (!market.TryGetValue(symbol, out series)) continue;

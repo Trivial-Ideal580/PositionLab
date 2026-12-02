@@ -15,6 +15,7 @@ sealed class ScriptProgram {
     internal string RebalanceMode = "";
     internal int RebalanceBars;
     internal readonly List<KeyValuePair<string,double>> Targets = new List<KeyValuePair<string,double>>();
+    internal readonly List<ParameterSpec> Parameters = new List<ParameterSpec>();
     internal List<Action<ScriptContext,Series,int>> Run = new List<Action<ScriptContext,Series,int>>();
     internal string RebalanceText {
         get {
@@ -59,7 +60,7 @@ static class Script {
             if (line.Length == 0) continue;
             string upper = line.ToUpperInvariant();
             if (upper.StartsWith("NAME=")) { program.Name = line.Substring(5).Trim(); continue; }
-            if (upper.StartsWith("PARAM ")) { DefineParameter(context, line.Substring(6).Trim()); continue; }
+            if (upper.StartsWith("PARAM ")) { DefineParameter(context, line.Substring(6).Trim(), program); continue; }
             if (upper.StartsWith("VAR ")) { DefineState(context, line.Substring(4).Trim()); continue; }
             if (upper.StartsWith("INIT")) {
                 foreach (string part in line.Substring(4).Trim().Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries)) {
@@ -231,12 +232,11 @@ static class Script {
             target.Add((ctx, s, i) => { ctx.Bar[name] = value(s, i); });
         }
     }
-    static void DefineParameter(ScriptContext context, string text) {
-        int split = text.IndexOf('=');
-        if (split <= 0) throw new FormatException("PARAM 格式为 PARAM 名称=数值。");
-        string name = text.Substring(0, split).Trim();
-        double value = Data.Number(text.Substring(split + 1).Trim(), -1e6, 1e6);
-        context.Parameters[name] = (s, i) => value;
+    static void DefineParameter(ScriptContext context, string text, ScriptProgram program) {
+        var spec = ParameterSpec.Parse(text);
+        if (program.Parameters.Any(p => string.Equals(p.Name, spec.Name, StringComparison.OrdinalIgnoreCase))) throw new FormatException("PARAM 重复：" + spec.Name);
+        program.Parameters.Add(spec);
+        context.Parameters[spec.Name] = (s, i) => spec.Value;
     }
     static void DefineState(ScriptContext context, string text) {
         int split = text.IndexOf('=');

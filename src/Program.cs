@@ -25,8 +25,8 @@ static class Program {
 与常见行情软件的口径差异：EMA 以首根收盘价为种子，而非以 SMA 为种子，序列前数十根的 DIF 与 MACD 会有小幅差异；布林带用总体标准差（除以 20）；年化统一按 252 个交易日。跨平台比对前请先统一这些口径。同一标的两根 K 线间隔超过 10 个自然日会计入缺口提示；程序不补停牌与缺失交易日，缺口处的 RET1 只是两端收盘价之差。
 
 策略格式与执行
-UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=。支持四则运算、括号与比较符 >、<、>=、<=、=、==、!=，逻辑 AND、OR、NOT。字段可带历史下标，如 CLOSE[1] 表示上一交易日，最多回看 252 日，负下标会被拒绝。函数：ABS(x)、MIN(a,b)、MAX(a,b)、IF(条件,a,b)、CROSS(a,b) 上穿、CROSSDOWN(a,b) 下穿、SUM(x,n)、AVG(x,n)、COUNT(条件,n)、LAG(x,n)、HHV(x,n)、COST／COST()、PEAK／PEAK()；窗口取 1–252，LAG 偏移取 0–252。HHV 为最近 n 日 x 的最高值，HHV(HIGH,n) 即 n 日最高价，可写历史下标 HHV(...)[k]。COST 为当前持仓的每股平均成本（含买入费用与滑点）；PEAK 持仓时为本段最高价（最高 High），空仓时为上一段已平仓持仓的最高价（从未持仓为空）。COST 空仓为空值；PEAK 空仓为上一段已平仓持仓的最高价。两者都支持历史下标 COST[n]／PEAK[n]（0–252），也可放进 LAG／SUM／AVG／COUNT／CROSS。界面「函数说明」列出每个函数的写法、含义与示例。例 BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3。持仓时卖出优先，买入信号不会阻塞止损；规则在收盘触发、次日开盘成交，止损比例不代表最大回撤上限。指标缺失处返回空值并跳过该日，不做填充；未识别字段、负向回看与未知函数在解析期即被拒绝。
-回测从指定区间首日收盘开始判定信号，下一交易日开盘成交；持仓时卖出优先，空仓时买入优先，所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 ON SYMBOL 代码 … END 为不同标的写不同规则，并用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。INIT maxorders=N 设定整轮回测的成交上限（默认 100000），触顶后不再静默停手：结果带截断标记，界面、命令行与审计报告都会告警并把结论判为失败。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。「标的联动」按两两共同交易日计算日收益相关系数、同向概率、条件概率、β/R² 与 -5~5 日领先滞后，并可看 60 日滚动相关。
+UTF-8 .rule 或 .txt 文件使用 NAME=、BUY=、SELL=，可加 PARAM 名称=默认值 [MIN= 最小值 MAX= 最大值 STEP= 步长] 保留可扫描参数。支持四则运算、括号与比较符 >、<、>=、<=、=、==、!=，逻辑 AND、OR、NOT。字段可带历史下标，如 CLOSE[1] 表示上一交易日，最多回看 252 日，负下标会被拒绝。函数：ABS(x)、MIN(a,b)、MAX(a,b)、IF(条件,a,b)、CROSS(a,b) 上穿、CROSSDOWN(a,b) 下穿、SUM(x,n)、AVG(x,n)、COUNT(条件,n)、LAG(x,n)、HHV(x,n)、COST／COST()、PEAK／PEAK()；窗口取 1–252，LAG 偏移取 0–252。HHV 为最近 n 日 x 的最高值，HHV(HIGH,n) 即 n 日最高价，可写历史下标 HHV(...)[k]。COST 为当前持仓的每股平均成本（含买入费用与滑点）；PEAK 持仓时为本段最高价（最高 High），空仓时为上一段已平仓持仓的最高价（从未持仓为空）。COST 空仓为空值；PEAK 空仓为上一段已平仓持仓的最高价。两者都支持历史下标 COST[n]／PEAK[n]（0–252），也可放进 LAG／SUM／AVG／COUNT／CROSS。界面「函数说明」列出每个函数的写法、含义与示例。例 BUY=CROSS(MA5, MA20) AND COUNT(CLOSE > MA60, 5) >= 3。持仓时卖出优先，买入信号不会阻塞止损；规则在收盘触发、次日开盘成交，止损比例不代表最大回撤上限。指标缺失处返回空值并跳过该日，不做填充；未识别字段、负向回看与未知函数在解析期即被拒绝。
+回测从指定区间首日收盘开始判定信号，下一交易日开盘成交；持仓时卖出优先，空仓时买入优先，所需指标缺失时跳过。支持单标的，或把全部标的按等权组合回测：组合模式下资金平均分配到每个标的，各自独立持仓、不做跨标的再平衡，组合净值为各标的净值之和，基准为等权买入持有；标的多于 30 个时按代码排序只取前 30 个，界面会显示实际数量。脚本策略可用 ON SYMBOL 代码 … END 为不同标的写不同规则，并用 INIT pool=1 rebalance=monthly|weekly|<N 根> 与 TARGET 代码=权重 做资金池再平衡：再平衡日收盘按目标权重折算目标市值，差额在次根开盘成交，成交记录标记为 rebalance；卖出先于买入，现金不足时按可用现金缩量，maxposition 仍生效。INIT maxorders=N 设定整轮回测的成交上限（默认 100000），触顶后不再静默停手：结果带截断标记，界面、命令行与审计报告都会告警并把结论判为失败。仅做多、整单位、比例费率与滑点。未模拟涨跌停、停牌成交约束、分红税、资金利息和市场冲击。短区间的年化收益可很极端。「标的联动」按两两共同交易日计算日收益相关系数、同向概率、条件概率、β/R² 与 -5~5 日领先滞后，并可看 60 日滚动相关。「参数调试」页加载带 PARAM 的规则或脚本，自动扫描参数网格，给出收益/回撤/夏普、参数敏感度与样本内最优组合。
 策略对比会在同一区间、同一费用参数下批量回测多条规则，列出收益、年化、最大回撤、夏普、成交、胜率与持仓占比，并叠加净值曲线。策略库默认四条预设，可导入规则或加入当前编辑中的规则；点「对比策略」时还会自动并入买入／卖出框里正在编辑的规则。
 
 概率与相关性
@@ -552,6 +552,20 @@ def signal(df):
         var comparison=Comparison.Run(d.Market,scope,a.Bars[0].Date,a.Bars[300].Date,1e5,.0008,.0005,Library.Initial());
         Check(comparison.Rows.Count==Library.Presets.Length&&comparison.Dates.Length==portfolio.Dates.Length,"comparison rows");
         Check(comparison.Rows.All(row=>row.Curve.Length==comparison.Dates.Length&&Math.Abs(row.Curve[0])<1e-9),"comparison curves");
+        var sweepRule=new Rule{Buy="CLOSE > AVG(CLOSE, p)",Sell="CLOSE < AVG(CLOSE, p)"};
+        sweepRule.Parameters.Add(new ParameterSpec{Name="p",Value=5,Min=3,Max=8,Step=1});
+        var sweep=Sweep.RunRule(d.Market,new[]{"DEMO-A"},a.Bars[0].Date,a.Bars[300].Date,1e5,.0008,.0005,sweepRule,sweepRule.Parameters,"夏普");
+        Check(sweep.Rows.Count==6&&sweep.Stats.Count==1&&sweep.Best.Values.ContainsKey("p"),"parameter sweep rule");
+        var sweepScript="NAME=sp\nPARAM p=5 MIN=3 MAX=8 STEP=1\nON BAR\n  IF CROSS(AVG(CLOSE, p), AVG(CLOSE, 20)) THEN\n    BUY 1\n  END\n  IF CROSSDOWN(AVG(CLOSE, p), AVG(CLOSE, 20)) THEN\n    SELL 1\n  END\nEND";
+        var sweepDefault=Script.Parse(sweepScript);
+        var sweepScriptResult=Sweep.RunScript(d.Market,new[]{"DEMO-A"},a.Bars[0].Date,a.Bars[300].Date,1e5,.0008,.0005,sweepScript,false,sweepDefault.Parameters,"总收益");
+        Check(sweepScriptResult.Rows.Count==6&&sweepScriptResult.Best.Values.ContainsKey("p"),"parameter sweep script");
+        string sweepRuleFile=Path.Combine(folder,"sweep.rule");
+        File.WriteAllText(sweepRuleFile,"NAME=参数\nPARAM p=5 MIN=3 MAX=8 STEP=1\nBUY=CLOSE > AVG(CLOSE, p)\nSELL=CLOSE < AVG(CLOSE, p)\n");
+        var loadedSweep=Rule.Load(sweepRuleFile);
+        Check(loadedSweep.Parameters.Count==1&&loadedSweep.Parameters[0].Name=="p"&&loadedSweep.Parameters[0].Min==3&&loadedSweep.Parameters[0].Max==8,"parameter rule load");
+        var loadedSweepResult=Sweep.RunRule(d.Market,new[]{"DEMO-A"},a.Bars[0].Date,a.Bars[300].Date,1e5,.0008,.0005,loadedSweep,loadedSweep.Parameters,"夏普");
+        Check(loadedSweepResult.Rows.Count==6,"parameter rule sweep");
         Reject(()=>Comparison.Run(d.Market,scope,a.Bars[0].Date,a.Bars[300].Date,1e5,0,0,new List<Rule>()),"empty library");
         Reject(()=>PortfolioBacktest.Run(d.Market,new[]{"MISSING"},a.Bars[0].Date,a.Bars[300].Date,1e5,0,0,new Rule{Buy=Rule.DefaultBuy,Sell=Rule.DefaultSell}),"missing symbol");
         var audit=Audit.Run(d.Market,scope,new Rule{Buy=Rule.DefaultBuy,Sell=Rule.DefaultSell},a.Bars[0].Date,a.Bars[300].Date,1e5,.0008,.0005,null);

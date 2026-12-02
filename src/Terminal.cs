@@ -15,9 +15,9 @@ sealed partial class Terminal : Form {
         status=LabelOf("",Theme.Small,Theme.Muted), source=LabelOf("",Theme.Small,Theme.Accent);
     readonly Button symbol;
     string selectedSymbol;
-    readonly Button[] nav=new Button[7];
-    readonly string[] names={"因子工作台","相关性与概率","策略审计与回测","持仓透视","财报基本面","标的联动","数据与声明"};
-    readonly string[] captions={"技术指标、历史分位与综合因子评分","基本面、情绪与价格因子的时序验证与滚动评估","策略导入、未来引用审计、样本区间与成交复核","持仓估值、集中度、周期与组合风险","财报科目、单季与 TTM、披露期限与可见性","多标的收益相关性、条件概率与领先滞后","导入格式、示例文件、回测假设与安全说明"};
+    readonly Button[] nav=new Button[8];
+    readonly string[] names={"因子工作台","相关性与概率","策略审计与回测","持仓透视","财报基本面","标的联动","参数调试","数据与声明"};
+    readonly string[] captions={"技术指标、历史分位与综合因子评分","基本面、情绪与价格因子的时序验证与滚动评估","策略导入、未来引用审计、样本区间与成交复核","持仓估值、集中度、周期与组合风险","财报科目、单季与 TTM、披露期限与可见性","多标的收益相关性、条件概率与领先滞后","参数范围、敏感度、统计量与样本内最优","导入格式、示例文件、回测假设与安全说明"};
     Dictionary<string,Series> market;
     Dictionary<DateTime,Context> demoContext;
     List<Holding> loaded;
@@ -153,6 +153,7 @@ sealed partial class Terminal : Form {
                 case 3: Positions(); break;
                 case 4: Fundamentals(); break;
                 case 5: CorrelationPage(); break;
+                case 6: SweepPage(); break;
                 default: Help(); break;
             }
         } finally { body.ResumeLayout(true); }

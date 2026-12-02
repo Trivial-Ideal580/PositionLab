@@ -181,6 +181,7 @@ static class Theme {
     static Color C(string value) {return ColorTranslator.FromHtml(value);}
     internal static readonly Font Body=new Font("Microsoft YaHei UI",17,FontStyle.Regular,GraphicsUnit.Pixel),
         Small=new Font("Microsoft YaHei UI",16,FontStyle.Regular,GraphicsUnit.Pixel),
+        RowBold=new Font("Microsoft YaHei UI",16,FontStyle.Bold,GraphicsUnit.Pixel),
         Chart=new Font("Microsoft YaHei UI",14,FontStyle.Regular,GraphicsUnit.Pixel),
         Head=new Font("Microsoft YaHei UI",31,FontStyle.Bold,GraphicsUnit.Pixel),
         Section=new Font("Microsoft YaHei UI",18,FontStyle.Bold,GraphicsUnit.Pixel),

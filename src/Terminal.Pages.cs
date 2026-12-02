@@ -421,7 +421,7 @@ partial class Terminal {
             string path=Open("规则文件|*.rule;*.txt");
             if(path==null) return;
             await Work(()=>{
-                var rule=Rule.Load(path); Rule.Compile(rule.Buy); Rule.Compile(rule.Sell); return rule;
+                var rule=Rule.Load(path); Rule.Compile(rule.Buy,null,null,rule.Parameters); Rule.Compile(rule.Sell,null,null,rule.Parameters); return rule;
             },loadRule);
         })));
         importMenu.Items.Add(new ToolStripMenuItem("从策略脚本（.strategy）",null,(EventHandler)(async (o,e)=>{

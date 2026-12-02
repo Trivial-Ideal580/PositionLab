@@ -29,7 +29,7 @@ static class Audit {
     internal static AuditResult Run(Dictionary<string,Series> market, string[] symbols, Rule rule, DateTime from, DateTime to, double capital, double fee, double slip, ImportReport import) {
         if (symbols.Length == 0) throw new FormatException("至少需要一个标的。");
         if (from >= to) throw new FormatException("审计区间至少需要两个交易日。");
-        Rule.Compile(rule.Buy); Rule.Compile(rule.Sell);
+        Rule.Compile(rule.Buy,null,null,rule.Parameters); Rule.Compile(rule.Sell,null,null,rule.Parameters);
         var result = new AuditResult {
             RuleName = rule.Name, Buy = rule.Buy, Sell = rule.Sell, From = from, To = to, Symbols = symbols,
             Capital = capital, Fee = fee, Slip = slip, Import = import,
