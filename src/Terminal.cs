@@ -174,11 +174,14 @@ sealed partial class Terminal : Form {
             return new KeyValuePair<Dictionary<string,Series>,ImportReport>(data,report);
         },pair=>{
             var data=pair.Key; var report=pair.Value;
+            var merge=new MergeReport();
+            if(!demoMode&&market!=null&&market.Count>0) data=MarketImport.Merge(market,data,merge);
             market=data; marketName=Path.GetFileName(file); demoMode=false; contextPath=null; backFrom=backTo=null; fundamentals=null;
-            SetSymbols(""); ShowPage(page);
+            SetSymbols(selectedSymbol); ShowPage(page);
             int gaps=data.Values.Sum(s=>s.Gaps);
             string detail=report.Mapping.Count>0?"  ·  "+string.Join("，",report.Mapping):"";
-            SetStatus("已载入 "+report.Summary+detail+
+            SetStatus("已载入 "+report.Summary+detail+(merge.Summary.Length>0?"  ·  "+merge.Summary:"")+
+                "  ·  当前 "+data.Count+" 个标的"+
                 (gaps>0?"  ·  检测到 "+gaps+" 处超过 10 个自然日的缺口":""));
         });
     }

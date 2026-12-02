@@ -347,7 +347,7 @@ sealed class Backtest {
         int start=Array.FindIndex(s.Bars,b=>b.Date>=from);
         int end=Array.FindLastIndex(s.Bars,b=>b.Date<=to);
         if(start<0 || end-start<1) throw new FormatException("区间至少需要两个交易日。");
-        double cash=initial, units=0, basis=0, peak=double.NaN;
+        double cash=initial, units=0, basis=0, peak=double.NaN, lastPeak=double.NaN;
         var costHistory=new double[s.Bars.Length];
         var peakHistory=new double[s.Bars.Length];
         for(int k=0;k<s.Bars.Length;k++) { costHistory[k]=double.NaN; peakHistory[k]=double.NaN; }
@@ -376,15 +376,16 @@ sealed class Backtest {
             result.Dates[j]=b.Date; result.Equity[j]=cash+units*b.Close; result.Invested[j]=units*b.Close;
             result.Benchmark[j]=initial*b.Close/s.Bars[start].Close;
             if(units>0) result.Exposure++;
-            peak=units>0 ? (double.IsNaN(peak) ? b.High : Math.Max(peak,b.High)) : double.NaN;
+            if(units>0) peak=double.IsNaN(peak) ? b.High : Math.Max(peak,b.High);
+            else if(!double.IsNaN(peak)) { lastPeak=peak; peak=double.NaN; }
             costHistory[i]=units>0 ? basis/units : double.NaN;
-            peakHistory[i]=units>0 ? peak : double.NaN;
+            peakHistory[i]=units>0 ? peak : lastPeak;
             pending=0;
             if(i==end) continue;
             bool? enter=buy(s,i), exit=sell(s,i);
             if(units==0) {
                 if(!enter.HasValue) { result.Skipped++; continue; }
-                if(exit.HasValue&&enter.Value&&exit.Value) { result.Conflicts++; continue; }
+                if(exit.HasValue&&enter.Value&&exit.Value) result.Conflicts++;
                 if(enter.Value) pending=1;
             } else {
                 if(!exit.HasValue) { result.Skipped++; continue; }

@@ -89,6 +89,12 @@ static class Script {
                 program.Targets.Add(new KeyValuePair<string,double>(code, weight));
                 continue;
             }
+            if (upper.StartsWith("ON SYMBOL ")) {
+                string code = MarketImport.CleanSymbol(line.Substring(10).Trim());
+                if (code.Length == 0) throw new FormatException("ON SYMBOL 缺少标的代码：" + line);
+                frames.Push(new Frame { Kind = "onsymbol", Symbol = code });
+                continue;
+            }
             if (upper == "ON BAR" || upper.StartsWith("ON BAR ")) {
                 frames.Push(new Frame { Kind = "onbar" });
                 continue;
@@ -155,6 +161,7 @@ static class Script {
     }
     sealed class Frame {
         internal string Kind = "";
+        internal string Symbol = "";
         internal Func<Series,int,double> Condition;
         internal string Variable = "";
         internal Func<Series,int,double> From, To, Step;
@@ -167,6 +174,12 @@ static class Script {
         if (frames.Count <= 1) throw new FormatException("END 过多。");
         var frame = frames.Pop();
         var parent = frames.Peek().Target;
+        if (frame.Kind == "onsymbol") {
+            string code = frame.Symbol;
+            foreach (var statement in frame.Body)
+                parent.Add((ctx, s, i) => { if (string.Equals(s.Symbol, code, StringComparison.OrdinalIgnoreCase)) statement(ctx, s, i); });
+            return;
+        }
         if (frame.Kind == "onbar") {
             foreach (var statement in frame.Body) parent.Add(statement);
             return;
@@ -301,6 +314,7 @@ sealed class ScriptPortfolio {
         var units = symbols.ToDictionary(s => s, s => 0.0);
         var basis = symbols.ToDictionary(s => s, s => 0.0);
         var peak = symbols.ToDictionary(s => s, s => double.NaN);
+        var lastPeak = symbols.ToDictionary(s => s, s => double.NaN);
         var bars = symbols.ToDictionary(s => s, s => market[s].Bars);
         var costHistory = symbols.ToDictionary(s => s, s => new double[bars[s].Length]);
         var peakHistory = symbols.ToDictionary(s => s, s => new double[bars[s].Length]);
@@ -373,7 +387,7 @@ sealed class ScriptPortfolio {
                         double share = basis[symbol] * (quantity / units[symbol]);
                         cash += net; units[symbol] -= quantity; basis[symbol] -= share;
                         result.Trades.Add(new Fill { Symbol = symbol, Date = bar.Date, Signal = bars[symbol][index - 1].Date, Side = "卖出", Price = price, Quantity = quantity, Fee = charge, Pnl = net - share });
-                        if (units[symbol] <= 1e-9) { units[symbol] = 0; basis[symbol] = 0; peak[symbol] = double.NaN; }
+                        if (units[symbol] <= 1e-9) { lastPeak[symbol] = peak[symbol]; units[symbol] = 0; basis[symbol] = 0; peak[symbol] = double.NaN; }
                     }
                 }
                 pending[symbol].Clear();
@@ -401,7 +415,7 @@ sealed class ScriptPortfolio {
                     cash += net; units[symbol] -= quantity; basis[symbol] -= share;
                     result.Trades.Add(new Fill { Symbol = symbol, Date = bar.Date, Signal = SignalDate(bars[symbol], indices[symbol]), Side = "卖出",
                         Price = price, Quantity = quantity, Fee = charge, Pnl = net - share, Tag = "rebalance" });
-                    if (units[symbol] <= 1e-9) { units[symbol] = 0; basis[symbol] = 0; peak[symbol] = double.NaN; }
+                    if (units[symbol] <= 1e-9) { lastPeak[symbol] = peak[symbol]; units[symbol] = 0; basis[symbol] = 0; peak[symbol] = double.NaN; }
                     if (++used >= guard) break;
                 }
                 foreach (string symbol in due) {
@@ -432,13 +446,13 @@ sealed class ScriptPortfolio {
                     peak[symbol] = double.IsNaN(peak[symbol])
                         ? (lastHigh.TryGetValue(symbol, out high) ? high : double.NaN)
                         : (lastHigh.TryGetValue(symbol, out high) ? Math.Max(peak[symbol], high) : peak[symbol]);
-                } else peak[symbol] = double.NaN;
+                } else if (!double.IsNaN(peak[symbol])) { lastPeak[symbol] = peak[symbol]; peak[symbol] = double.NaN; }
             }
             foreach (string symbol in symbols) {
                 int index = indices[symbol];
                 if (index >= 0 && index < bars[symbol].Length && bars[symbol][index].Date == day) {
                     costHistory[symbol][index] = units[symbol] > 0 ? basis[symbol] / units[symbol] : double.NaN;
-                    peakHistory[symbol][index] = units[symbol] > 0 ? peak[symbol] : double.NaN;
+                    peakHistory[symbol][index] = units[symbol] > 0 ? peak[symbol] : lastPeak[symbol];
                 }
             }
             double equity = cash;
@@ -508,7 +522,7 @@ sealed class ScriptBacktest {
         var program = Script.Parse(source, context);
         var result = new Backtest { Initial = initial, Dates = new DateTime[end - start + 1], Equity = new double[end - start + 1],
             Benchmark = new double[end - start + 1], Invested = new double[end - start + 1] };
-        double cash = initial, units = 0, basis = 0, peak = double.NaN;
+        double cash = initial, units = 0, basis = 0, peak = double.NaN, lastPeak = double.NaN;
         var pending = new List<KeyValuePair<string,double>>();
         int orders = 0; bool truncated = false;
         for (int i = start; i <= end; i++) {
@@ -546,9 +560,10 @@ sealed class ScriptBacktest {
             result.Invested[j] = units * bar.Close;
             result.Benchmark[j] = initial * bar.Close / series.Bars[start].Close;
             if (units > 0) result.Exposure++;
-            peak = units > 0 ? (double.IsNaN(peak) ? bar.High : Math.Max(peak, bar.High)) : double.NaN;
+            if (units > 0) peak = double.IsNaN(peak) ? bar.High : Math.Max(peak, bar.High);
+            else if (!double.IsNaN(peak)) { lastPeak = peak; peak = double.NaN; }
             costHistory[i] = units > 0 ? basis / units : double.NaN;
-            peakHistory[i] = units > 0 ? peak : double.NaN;
+            peakHistory[i] = units > 0 ? peak : lastPeak;
             if (i == end) break;
             context.ResetBar();
             foreach (var statement in program.Run) statement(context, series, i);

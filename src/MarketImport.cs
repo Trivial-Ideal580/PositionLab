@@ -29,6 +29,17 @@ sealed class ImportReport {
         }
     }
 }
+
+sealed class MergeReport {
+    internal int AddedSymbols, UpdatedSymbols, AddedBars, UpdatedBars;
+    internal string Summary {
+        get {
+            if (AddedSymbols == 0 && UpdatedSymbols == 0 && AddedBars == 0 && UpdatedBars == 0) return "";
+            return "合并新增 " + AddedSymbols + " 个标的 / " + AddedBars + " 根，更新 " + UpdatedSymbols + " 个标的 / " + UpdatedBars + " 根";
+        }
+    }
+}
+
 static class MarketImport {
     const int Limit = 200000;
     static readonly string[] SymbolNames = { "代码", "股票代码", "证券代码", "标的", "标的代码", "合约代码", "symbol", "ticker", "code", "windcode", "seccode", "stockcode", "instrument" };
@@ -103,6 +114,31 @@ static class MarketImport {
         }
         if (market.Count == 0) throw new FormatException("每个标的至少需要两行行情。");
         report.Symbols = market.Keys.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
+        return market;
+    }
+
+    internal static Dictionary<string,Series> Merge(Dictionary<string,Series> existing, Dictionary<string,Series> incoming, MergeReport report) {
+        var market = new Dictionary<string,Series>(StringComparer.OrdinalIgnoreCase);
+        if (existing != null) foreach (var pair in existing) market[pair.Key] = pair.Value;
+        foreach (var pair in incoming) {
+            Series old;
+            if (!market.TryGetValue(pair.Key, out old)) {
+                market[pair.Key] = pair.Value;
+                report.AddedSymbols++;
+                report.AddedBars += pair.Value.Bars.Length;
+                continue;
+            }
+            var byDate = old.Bars.ToDictionary(bar => bar.Date, bar => bar);
+            int added = 0, updated = 0;
+            foreach (var bar in pair.Value.Bars) {
+                if (byDate.ContainsKey(bar.Date)) updated++; else added++;
+                byDate[bar.Date] = bar;
+            }
+            market[pair.Key] = new Series(pair.Key, byDate.Values);
+            report.UpdatedSymbols++;
+            report.AddedBars += added;
+            report.UpdatedBars += updated;
+        }
         return market;
     }
 
